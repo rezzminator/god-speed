@@ -1,0 +1,349 @@
+import type { CommandInfo, On } from 'claude-code';
+import { describe, expect, mock, test, type Engine } from 'claude-code/testing';
+
+// Run with `claude plugin test plugins/god-speed`: `on` here sits beneath the plugin and stands for the engine.
+
+const T0 = 1_800_000_000_000;
+const TOOL = 'mcp__god-speed__god_speed_off';
+const LAW_FILE = '---\nname: god-speed\ndescription: test law\n---\n\n# The law\n\nDecide every fork.\n';
+const LAW = '# The law\n\nDecide every fork.';
+const FRAMING = (how: string) => `God speed is on: the user turned it on ${how}. Its law follows and binds every request until god speed is lifted; do not load the god-speed skill.`;
+const STATE_FILE = '/home-test/.local/state/god-speed/state.sess-1.json';
+const OFF_ROW = '○ god speed off · type god speed or /god-speed on';
+const BAND = { plugin: 'god-speed', component: 'AbovePrompt', requestId: 'band', surface: 'terminal' } as const;
+const bandProps = (bodyColumns: number, isWorking = false) => ({ hasSurvey: false, isCollapsed: false, isWorking, maxRows: 3, bodyColumns, scroll: { offset: 0, bodyRows: 3 }, view: {} });
+
+const DESCRIPTION = 'Turn god speed on or off for this chat, or show it';
+const HELD_LINE = "The standalone god-speed skill is installed too: this plugin answers /god-speed in its place and keeps it out of the model's skill list.\nTyped mid-turn, /god-speed waits for the turn to end; the band's lift works at once. Remove that skill's folder to make /god-speed immediate.";
+const USER_SKILL: CommandInfo = { name: 'god-speed', description: 'Full autonomy, never stops to ask', source: 'user' };
+const LISTING = ['The following skills are available for use with the Skill tool:', '', '- greet: Greets.', '- god-speed: Full autonomy, never stops to ask.', '- docs-kit:pdf: Reads PDFs.'].join('\n');
+
+/** `held`: the commands $.command.list() names when /god-speed is refused, as by a holder of that name. */
+function world(on: On, env: Record<string, string> = {}, held?: readonly CommandInfo[]) {
+  mock.env(on, { HOME: '/home-test', ...env });
+  const clock = mock.clock(on, { now: T0 });
+  const files = new Map<string, string>();
+  const reads: string[] = [];
+  const toasts: string[] = [];
+  const statuses: (string | undefined)[] = [];
+  const tools: string[] = [];
+  const prompts: { text: string; context: readonly string[] | undefined }[] = [];
+  on('fs.read', async (_$, e) => { reads.push(e.path); return { value: LAW_FILE } as never; });
+  on('fs.write', async (_$, e) => { files.set(e.path, e.text); return { value: undefined } as never; });
+  on('fs.stat', async () => { throw new Error('ENOENT'); });
+  const rows: { level: string; event: string; detail?: unknown }[] = [];
+  on('process.run', async (_$, e) => {
+    const argv = e.argv as string[];
+    if (argv[3] === 'plugin-log') for (let at = 11; at < argv.length; at += 2) { const r = JSON.parse(argv[at]!); rows.push({ level: r.level, event: r.event, ...(r.detail === undefined ? {} : { detail: r.detail }) }); }
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never;
+  });
+  on('session.id', async () => ({ value: 'sess-1' }));
+  on('ui.toast', async (_$, e) => { toasts.push(e.text ?? ''); return { value: undefined } as never; });
+  on('ui.status', async (_$, e) => { statuses.push(e.text); return { value: undefined } as never; });
+  const screen: string[] = [];
+  const registered: string[] = [];
+  const invalidated: string[] = [];
+  on('ui.invalidate', async (_$, e) => { invalidated.push(e.event); return { value: undefined } as never; });
+  on('ui.log', async (_$, e) => { if (e.to !== 'debug') screen.push(e.text); return { value: undefined } as never; });
+  on('tool.register', async (_$, e) => { tools.push(e.name); return { value: { tool: `mcp__god-speed__${e.name}` } } as never; });
+  on('command.register', async (_$, e) => {
+    registered.push(e.name);
+    if (held !== undefined) return { deny: `"/${e.name}" refused: it is the user's /${e.name}` } as never;
+    return { value: { command: e.name } } as never;
+  });
+  on('command.list', async () => ({ value: [...(held ?? [])] }) as never);
+  on('command.describe', async (_$, e) => ({ description: e.description, ...(e.argumentHint === undefined ? {} : { argumentHint: e.argumentHint }), isHidden: e.isHidden }));
+  on('prompt.attachment', async (_$, e) => ({ text: e.text }));
+  on('session.start', async (_$, e) => ({ cwd: e.cwd }));
+  on('session.end', async (_$, e) => ({ sessionId: e.sessionId }));
+  on('prompt.submit', async (_$, e) => { prompts.push({ text: e.text, context: e.context }); return { text: e.text, ...(e.context === undefined ? {} : { context: e.context }) }; });
+  // A tool's own result that names the phrase: text in a result never turns god speed on.
+  on('tool.call', async () => ({ result: 'output: god speed' }) as never);
+  on('tool.offer', async () => ({ isOffered: true }));
+  on('session.compact', async (_$, e) => ({ messages: e.messages }));
+  on('turn.start', async (_$, e) => ({ turnId: e.turnId }));
+  on('turn.complete', async () => ({ text: '' }));
+  return { clock, files, reads, toasts, statuses, tools, prompts, screen, registered, rows, invalidated };
+}
+
+type World = ReturnType<typeof world>;
+
+async function start($: Engine): Promise<void> {
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true });
+}
+
+async function say($: Engine, text: string, kind: 'composer' | 'bridge' | 'sdk' | 'task-notification' | 'scheduled-trigger' | 'peer' | 'peer-send-message' = 'composer', isMeta = false) {
+  return $.prompt.submit({ text, wait: false, origin: { kind } as never, ...(isMeta ? { isMeta: true as const } : {}) });
+}
+
+async function command($: Engine, args: string, kind: 'composer' | 'plugin' | 'sdk' = 'composer') {
+  return $.command.run({ command: 'god-speed', args, origin: (kind === 'plugin' ? { kind, name: 'other' } : { kind }) as never, presentation: { isFullscreen: false, columns: 80 } as never });
+}
+
+async function band($: Engine, columns = 120, isWorking = false): Promise<string[]> {
+  const ui = await $.ui.mount({ ...BAND, props: bandProps(columns, isWorking) as never });
+  const texts: string[] = [];
+  // Each Text becomes its string; a labelled button with no children of its own becomes `[label]`.
+  const walk = (node: unknown): void => {
+    if (typeof node !== 'object' || node === null) return;
+    const el = node as { type?: string; props?: { label?: string }; children?: unknown[] };
+    const children = el.children ?? [];
+    if (el.type === 'Text') texts.push(children.filter((c) => typeof c === 'string').join(''));
+    else if (el.type === 'Button' && children.length === 0) texts.push(`[${el.props?.label ?? ''}]`);
+    for (const child of children) walk(child);
+  };
+  walk(await ui.drawn());
+  await ui.unmount();
+  return texts;
+}
+
+/** Presses one of the band's buttons on a freshly drawn band, as the user's click does. */
+async function press($: Engine, key: 'god-speed-on' | 'god-speed-lift'): Promise<void> {
+  const ui = await $.ui.mount({ ...BAND, props: bandProps(120) as never });
+  await ui.drawn();
+  await $.ui.press({ plugin: 'god-speed', key });
+  await ui.unmount();
+}
+
+async function end($: Engine): Promise<void> {
+  await $.session.end({ sessionId: 'sess-1', reason: 'other' } as never);
+}
+
+async function describeCommand($: Engine, description: string, provider: string) {
+  return $.command.describe({ command: 'god-speed', description, isHidden: false, immediate: provider === 'god-speed', provider: { plugin: provider, tier: 'user' } as never });
+}
+
+async function lastContext(w: World): Promise<readonly string[] | undefined> {
+  return w.prompts[w.prompts.length - 1]?.context;
+}
+
+describe('god speed', () => {
+  test('starts off: the off band, no status entry and the off state file', async ($, on) => {
+    const w = world(on);
+    await start($);
+    expect(await band($)).toEqual([OFF_ROW]);
+    expect(w.statuses).toEqual([]);
+    expect(w.files.get(STATE_FILE)).toBe('{"version":1,"state":"off","since":null,"by":null,"reason":null}\n');
+    expect(w.tools).toEqual(['god_speed_off']);
+    await start($);
+    expect(w.registered).toEqual(['god-speed', 'god-speed']);
+    expect(w.invalidated).toEqual([]);
+  });
+
+  test('a /god-speed another owner holds: a clean start, one info row naming the holder, the status entry and the state file', async ($, on) => {
+    const w = world(on, { GOD_SPEED_STATUS_LINE: '1' }, [{ name: 'other', description: 'x', source: 'builtin' }, USER_SKILL]);
+    await start($);
+    expect(await band($)).toEqual([OFF_ROW]);
+    expect(w.statuses).toEqual(['○ god speed off']);
+    expect(w.files.get(STATE_FILE)).toBe('{"version":1,"state":"off","since":null,"by":null,"reason":null}\n');
+    await start($);
+    await end($);
+    expect(w.registered).toEqual(['god-speed', 'god-speed']);
+    expect(w.invalidated).toEqual(['command.describe']);
+    expect(w.screen).toEqual([]);
+    expect(w.rows).toEqual([{ level: 'info', event: 'command-name-held', detail: { source: 'user' } }, { level: 'info', event: 'command-name-held', detail: { source: 'user' } }]);
+  });
+
+  test('a register failure no other owner explains is an error on screen, and the start still completes', async ($, on) => {
+    const w = world(on, { GOD_SPEED_STATUS_LINE: '1' }, [{ name: 'god-speed', description: DESCRIPTION, source: 'plugin', plugin: 'god-speed' }]);
+    await start($);
+    await end($);
+    const text = 'god-speed: registering /god-speed failed, it may not run: god-speed: $.command.register: "/god-speed" refused: it is the user\'s /god-speed';
+    expect(w.screen).toEqual([text]);
+    expect(w.rows.map((r) => [r.level, r.event])).toEqual([['error', 'command-register-failed']]);
+    expect(w.statuses).toEqual(['○ god speed off']);
+  });
+
+  test("while held, the menu shows the plugin's line and /god-speed status says so; a non-user on stays off", async ($, on) => {
+    world(on, {}, [{ name: 'god-speed', description: 'Another plugin', source: 'plugin', plugin: 'acme' }]);
+    await start($);
+    expect(await describeCommand($, 'Another plugin', 'acme')).toEqual({ description: DESCRIPTION, argumentHint: '[on|off|status]', isHidden: false });
+    expect((await command($, 'on', 'plugin')).text).toBe('Only the user turns god speed on, by typing /god-speed on.');
+    expect((await command($, 'status')).text).toBe(`God speed is off.\n${HELD_LINE}`);
+  });
+
+  test('not held, the describe hook changes nothing and status has no held line', async ($, on) => {
+    world(on);
+    await start($);
+    expect(await describeCommand($, DESCRIPTION, 'god-speed')).toEqual({ description: DESCRIPTION, isHidden: false });
+    expect((await command($, 'status')).text).toBe('God speed is off.');
+  });
+
+  test("the skill listing loses the standalone god-speed entry for the main chat and a sub-agent; other attachments pass", async ($, on) => {
+    world(on);
+    await start($);
+    const without = LISTING.replace('- god-speed: Full autonomy, never stops to ask.\n', '');
+    expect(await $.prompt.attachment({ type: 'skill_listing', text: LISTING, origin: { kind: 'engine' } } as never)).toEqual({ text: without });
+    expect(await $.prompt.attachment({ type: 'skill_listing', text: LISTING, origin: { kind: 'engine' }, agentId: 'a1' } as never)).toEqual({ text: without });
+    expect(await $.prompt.attachment({ type: 'todo_reminder', text: LISTING, origin: { kind: 'engine' } } as never)).toEqual({ text: LISTING });
+  });
+
+  test('the status entry, with its option on, follows the switch', async ($, on) => {
+    const w = world(on, { GOD_SPEED_STATUS_LINE: '1' });
+    await start($);
+    await say($, 'fix the tests, godspeed');
+    await command($, 'off');
+    expect(w.statuses).toEqual(['○ god speed off', '⚡ god speed on', '○ god speed off']);
+  });
+
+  test("the user's typed phrase turns it on with the law once, then the still-on line", async ($, on) => {
+    const w = world(on);
+    await start($);
+    await say($, 'fix the tests, godspeed');
+    expect(await lastContext(w)).toEqual([FRAMING('with this prompt'), LAW]);
+    expect(w.toasts).toEqual(['⚡ God speed on, turned on by you']);
+    expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"on","since":"${new Date(T0).toISOString()}","by":"prompt","reason":null}\n`);
+    await say($, 'and the docs');
+    expect(await lastContext(w)).toEqual(['God speed is still on.']);
+    expect(await band($, 120)).toEqual([' ⚡ GOD SPEED ', ' · on <1m · 2 requests · decides every fork, never asks', ' ', '[lift]']);
+  });
+
+  test('the bridge (Remote Control) user counts too', async ($, on) => {
+    const w = world(on);
+    await start($);
+    await say($, 'god speed', 'bridge');
+    expect(await lastContext(w)).toEqual([FRAMING('with this prompt'), LAW]);
+  });
+
+  test('no prompt the user did not type turns it on', async ($, on) => {
+    const w = world(on, { GOD_SPEED_PHRASES: '.*' });
+    await start($);
+    for (const kind of ['sdk', 'task-notification', 'scheduled-trigger', 'peer', 'peer-send-message'] as const) await say($, 'god speed', kind);
+    await say($, 'god speed', 'composer', true);
+    expect(w.prompts.map((p) => p.context)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+    expect(await band($)).toEqual([OFF_ROW]);
+    expect(w.toasts).toEqual([]);
+  });
+
+  test('/god-speed on, off, the bare toggle and status, with no model turn', async ($, on) => {
+    const w = world(on);
+    await start($);
+    expect(await command($, 'on')).toEqual({ text: 'God speed on: the model decides every fork alone until you lift it.', isTextDisplayOnly: true });
+    expect(await command($, 'status')).toEqual({ text: 'God speed is on: for <1m, 0 requests.', isTextDisplayOnly: true });
+    expect(await command($, 'off')).toEqual({ text: 'God speed off: the model asks you at forks again.', isTextDisplayOnly: true });
+    expect((await command($, '')).text).toBe('God speed on: the model decides every fork alone until you lift it.');
+    expect((await command($, '')).text).toBe('God speed off: the model asks you at forks again.');
+    expect(w.toasts).toEqual(['⚡ God speed on, turned on by you', '○ God speed off, lifted by you', '⚡ God speed on, turned on by you', '○ God speed off, lifted by you']);
+    expect(w.prompts).toEqual([]);
+    await $.prompt.submit({ text: '/god-speed status', wait: false, origin: { kind: 'composer' }, command: { name: 'god-speed', args: 'status' } } as never);
+    expect(w.toasts).toEqual(['⚡ God speed on, turned on by you', '○ God speed off, lifted by you', '⚡ God speed on, turned on by you', '○ God speed off, lifted by you']);
+    expect(w.prompts.map((p) => p.context)).toEqual([undefined]);
+    await say($, 'next');
+    expect(await lastContext(w)).toEqual(['God speed is off: the user lifted it with /god-speed off. Ask the user at forks again.']);
+  });
+
+  test('a command run not typed by the user cannot turn it on', async ($, on) => {
+    world(on);
+    await start($);
+    for (const kind of ['plugin', 'sdk'] as const) {
+      expect((await command($, 'on', kind)).text).toBe('Only the user turns god speed on, by typing /god-speed on.');
+      expect((await command($, '', kind)).text).toBe('Only the user turns god speed on, by typing /god-speed on.');
+    }
+    expect((await command($, 'status')).text).toBe('God speed is off.');
+  });
+
+  test('the band: a press turns it on, the lift button turns it off', async ($, on) => {
+    const w = world(on);
+    await start($);
+    await press($, 'god-speed-on');
+    expect(await band($, 60)).toEqual([' ⚡ GOD SPEED ', ' · on <1m · 0 requests', ' ', '[lift]']);
+    await say($, 'go');
+    expect(await lastContext(w)).toEqual([FRAMING('from the band above the prompt'), LAW]);
+    await press($, 'god-speed-lift');
+    await w.clock.advance(3 * 60_000);
+    expect(await band($, 120)).toEqual(['○ god speed off · lifted by you 3m ago · type god speed or /god-speed on']);
+  });
+
+  test('the model lifts it from the main chat; the tool is idempotent while off', async ($, on) => {
+    const w = world(on);
+    await start($);
+    await say($, 'god speed');
+    expect(await $.tool.run({ tool: TOOL, reason: 'user said: stop god speed' } as never)).toEqual({ result: 'God speed is off. Ask the user at forks again.', text: 'God speed is off. Ask the user at forks again.', content: [{ type: 'text', text: 'God speed is off. Ask the user at forks again.' }] });
+    expect(w.toasts).toEqual(['⚡ God speed on, turned on by you', '○ God speed off, lifted by the model: user said: stop god speed']);
+    expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"off","since":"${new Date(T0).toISOString()}","by":"model","reason":"user said: stop god speed"}\n`);
+    expect(await band($, 120)).toEqual(['○ god speed off · lifted by the model just now: user said: stop god speed · type god speed or /god-speed on']);
+    expect(await $.tool.run({ tool: TOOL, reason: 'again' } as never)).toEqual({ result: 'God speed is already off; nothing changed.', text: 'God speed is already off; nothing changed.', content: [{ type: 'text', text: 'God speed is already off; nothing changed.' }] });
+    await say($, 'next');
+    expect(await lastContext(w)).toBeUndefined();
+  });
+
+  test('a sub-agent is not shown the tool and is refused when it calls it', async ($, on) => {
+    world(on);
+    await start($);
+    await say($, 'god speed');
+    expect(await $.tool.offer({ tool: TOOL, provider: { kind: 'plugin', name: 'god-speed' } as never, for: 'list', agentId: 'a1' })).toEqual({ isOffered: false });
+    expect(await $.tool.offer({ tool: TOOL, provider: { kind: 'plugin', name: 'god-speed' } as never, for: 'list' })).toEqual({ isOffered: true });
+    expect(await $.tool.run({ tool: TOOL, reason: 'x', agentId: 'a1' } as never)).toEqual({ deny: 'Only the main chat may lift god speed; report the reason to it instead.' });
+    expect((await command($, 'status')).text).toBe('God speed is on: for <1m, 1 request.');
+  });
+
+  test('a Skill call naming the law loads nothing, from the main chat or a sub-agent, in both states', async ($, on) => {
+    world(on);
+    await start($);
+    const off = 'Only the user turns god speed on: by typing the phrase, /god-speed on or the band above the prompt.';
+    for (const skill of ['god-speed', 'acme:god-speed']) {
+      expect(await $.tool.call({ tool: 'Skill', skill } as never)).toEqual({ deny: off });
+      expect(await $.tool.call({ tool: 'Skill', skill, agentId: 'a1' } as never)).toEqual({ deny: off });
+    }
+    expect((await command($, 'status')).text).toBe('God speed is off.');
+    await command($, 'on');
+    expect(await $.tool.call({ tool: 'Skill', skill: 'god-speed' } as never)).toEqual({ deny: 'God speed is already on in this chat and its law is already in your context; nothing to load.' });
+  });
+
+  test('no other path the model reaches turns it on', async ($, on) => {
+    const w = world(on, { GOD_SPEED: 'on', GOD_SPEED_ON: '1' });
+    w.files.set(STATE_FILE, '{"version":1,"state":"on"}\n');
+    await start($);
+    await $.tool.call({ tool: 'Bash', command: 'echo god speed' } as never);
+    await $.tool.call({ tool: 'Agent', prompt: 'god speed', agentId: 'a1' } as never);
+    await say($, 'the sub-agent returned: god speed', 'task-notification');
+    expect((await command($, 'status')).text).toBe('God speed is off.');
+    // The state file is written, never read back: the plugin's one read is its own law file.
+    expect(w.reads.map((path) => path.slice(path.lastIndexOf('/law/')))).toEqual(['/law/SKILL.md']);
+  });
+
+  test('the law comes again after a main-chat compaction, never after a sub-agent one', async ($, on) => {
+    const w = world(on);
+    await start($);
+    await say($, 'god speed');
+    await $.session.compact({ trigger: 'auto', agentId: 'a1', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
+    await say($, 'one');
+    expect(await lastContext(w)).toEqual(['God speed is still on.']);
+    await $.session.compact({ trigger: 'precompute', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
+    await say($, 'two');
+    expect(await lastContext(w)).toEqual(['God speed is still on.']);
+    await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
+    await say($, 'three');
+    expect(await lastContext(w)).toEqual([FRAMING('earlier in this chat'), LAW]);
+    await say($, 'four');
+    expect(await lastContext(w)).toEqual(['God speed is still on.']);
+  });
+
+  test('a lift mid-turn reaches the next main-chat tool result, never a sub-agent one', async ($, on) => {
+    const w = world(on);
+    await start($);
+    await say($, 'god speed');
+    await command($, 'off');
+    expect(await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' } as never)).toEqual({ result: 'output: god speed' });
+    expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual({ result: 'output: god speed', context: ['God speed is off: the user lifted it with /god-speed off. Ask the user at forks again.'] });
+    expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual({ result: 'output: god speed' });
+    await say($, 'next');
+    expect(await lastContext(w)).toBeUndefined();
+  });
+
+  test('the band sweeps while a turn runs and stills with motion off', async ($, on) => {
+    const w = world(on);
+    await start($);
+    await command($, 'on');
+    await $.turn.start({ text: 'x', turnId: 't1' });
+    await w.clock.advance(150 * 4);
+    expect(await band($, 120, true)).toEqual([' ', '⚡ G', 'OD SPEED ', ' · on <1m · 0 requests · decides every fork, never asks', ' ', '[lift]']);
+  });
+
+  test('band never draws nothing of its own', { options: { band: 'never', motion: false } }, async ($, on) => {
+    world(on);
+    await start($);
+    await command($, 'on');
+    expect(await band($)).toEqual([]);
+  });
+});

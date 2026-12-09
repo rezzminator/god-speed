@@ -1,0 +1,55 @@
+{
+  "name": "god-speed",
+  "version": "1.0.0",
+  "description": "A per-chat god speed switch that only you turn on: type \"god speed\", run /god-speed on or click the band, and the model decides every fork alone until you, or the model, turn it off; a band above the prompt always shows which.",
+  "license": "MIT",
+  "author": {
+    "name": "Reza · Professor",
+    "url": "https://github.com/rezzminator/professor"
+  },
+  "repository": "https://github.com/rezzminator/god-speed",
+  "homepage": "https://github.com/rezzminator/god-speed",
+  "keywords": [
+    "claude-code",
+    "claude-code-plugin",
+    "autonomy",
+    "god-speed",
+    "function-hooks",
+    "claude-mods",
+    "professor"
+  ],
+  "types": "./contract.d.ts",
+  "userConfig": {
+    "phrases": {
+      "type": "string",
+      "title": "phrases: what turns god speed on when you type it (regular expressions)",
+      "description": "One regular expression per entry, matched case-insensitively against your own typed prompt; any match turns god speed on. Empty: the built-in pattern, which takes god speed, godspeed, god-speed, gods speed, god of speed and goddess speed.",
+      "default": [],
+      "multiple": true
+    },
+    "band": {
+      "type": "string",
+      "title": "band: when the row above the prompt shows",
+      "description": "always: in both states (on green, off one dim row); on: only while god speed is on; never: no row.",
+      "default": "always"
+    },
+    "motion": {
+      "type": "boolean",
+      "title": "motion: sweep the band while a turn runs",
+      "description": "On: while the model works under god speed, a light sweep travels through the band's letters. Off: the band stays still.",
+      "default": true
+    },
+    "statusLine": {
+      "type": "boolean",
+      "title": "statusLine: show the state as a status entry",
+      "description": "On: a status entry reads god speed on or off beside the band; Claude Code draws its own warning sign before every plugin's entry. Off: no entry.",
+      "default": false
+    },
+    "stateFile": {
+      "type": "string",
+      "title": "stateFile: the state, for a status line",
+      "description": "One JSON line per session (state, since when, who changed it, the model's reason), rewritten on each change and never read back. The session id is inserted before the extension (state.<session>.json). A leading ~ is your home directory; a relative path is under the session's working directory, so give an absolute one. Empty: no file.",
+      "default": "~/.local/state/god-speed/state.json"
+    }
+  }
+}

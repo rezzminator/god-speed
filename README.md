@@ -6,9 +6,9 @@
 
 **Claude Code, Codex & OpenCode skill: say "god speed" and the agent never stops to ask: it decides every fork itself, works to the end and reports every decision**
 
-[![version](https://img.shields.io/badge/version-0.5.0-blue)](SKILL.md) [![license: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-SKILL.md-8A2BE2)](SKILL.md) [![dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)](SKILL.md)
+[![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md) [![license: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-SKILL.md-8A2BE2)](SKILL.md) [![dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)](SKILL.md)
 
-[Install](#install-the-skill) · [Use](#use-it) · [Safety](#what-it-may-do) · [Contributing](CONTRIBUTING.md)
+[Plugin](#the-claude-code-plugin) · [Install](#install-the-skill) · [Use](#use-it) · [Safety](#what-it-may-do) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -51,6 +51,61 @@ Say the phrase and, for that request:
 - **No chatter.** There is no interim status and no check-in.
 - **Stops only on a real blocker,** after finishing everything that does not depend on it, and even then it ends on the report, not a question.
 - **One report you can audit:** what was done, how it was verified, the costly forks it decided listed first with how to flip them, every other decision taken for you with its reason, then what is left.
+
+## The Claude Code plugin
+
+The skill lives in the model's context: you cannot see whether it is on, and the model can load it on its own judgment. The `god-speed` plugin for Claude Code makes it a switch per chat that you alone turn on and can always see. It carries the same law, [`plugins/god-speed/law/SKILL.md`](plugins/god-speed/law/SKILL.md), of which the root `SKILL.md` is an exact copy.
+
+- **The band.** One row above the prompt shows the state at all times. On, it is green: `⚡ GOD SPEED`, then, while the width allows, how long it has been on, how many of your requests it has carried, a reminder of what it means and a `lift` button; the facts drop from the right as the terminal narrows, and a light sweep runs through the letters while the model works. Off, it is one dim row, `○ god speed off`, with how to turn it on and, for ten minutes after a lift, who lifted it and why.
+- **Three ways on, all yours:** type the phrase in your own prompt (`god speed`, `godspeed`, `god-speed`, `gods speed`, `god of speed`, `goddess speed`, any capitalisation); run `/god-speed on`, or bare `/god-speed` while off; or click the band.
+- **Off, by you or the model:** `/god-speed off`, bare `/god-speed` while on, or the band's `lift` button; or tell the model in words, and it calls its one tool.
+- **The model's tool turns it off only.** `god_speed_off` takes a `reason`; the main chat may call it when you lift god speed in words, or when your prompt only quoted or asked about the phrase. No tool, command, skill load, sub-agent, tool result, file or environment variable lets the model turn god speed on.
+- `/god-speed status` prints the state. The command runs without a model turn.
+- Each change shows a toast naming who made it, and the model's reason when it was the model.
+- The prompt that turns god speed on carries the law; each later prompt carries one line saying it is still on, and the first prompt after a compaction carries the law again. Your system prompt is never touched, so the prompt cache stays warm. Sub-agents receive none of it.
+- God speed starts off in every new chat and after `/clear`, and stays as it was across a plugin reload, a compaction and a resume.
+
+### Install the plugin
+
+```sh
+# 1. Turn on function hooks
+export CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1
+
+# 2. Install
+claude plugin marketplace add rezzminator/god-speed
+claude plugin install god-speed@professor
+```
+
+`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS` also works in the `env` block of `settings.json`. The plugin adds no second skill; if you cloned the standalone skill, see [Beside the standalone skill](#beside-the-standalone-skill).
+
+> **Early access.** This plugin is built on Claude Code's function hooks,
+> an early-access surface that may change between releases. It is tested on
+> Claude Code 2.1.340, the version CI pins: `CLAUDE_CODE_VERSION` in
+> [`.github/workflows/ci.yml`](./.github/workflows/ci.yml).
+
+### Beside the standalone skill
+
+With the [standalone skill](#install-the-skill) also installed, the skill holds the name `/god-speed`, and the plugin takes its place in the same chat:
+
+- `/god-speed` still runs the plugin, and the command menu shows the plugin's line and `[on|off|status]`; the chat starts without an error.
+- The skill leaves the model's skill list, in the main chat and in sub-agents; a Skill call naming it is refused, so only you turn god speed on.
+- `/god-speed status` adds a line saying the skill is installed too.
+
+One difference remains: typed while the model works, `/god-speed` waits for the turn to end, as the plugin cannot make a name it does not own run at once; the band's `lift` button still works at once. Removing the skill's folder (`~/.claude/skills/god-speed`, or wherever you cloned it) is recommended, and makes `/god-speed` immediate again.
+
+### Options
+
+Set them in `/plugin` → god-speed → options, or with the environment variable beside each, which wins:
+
+| Option | Variable | Default | What it does |
+| --- | --- | --- | --- |
+| `phrases` | `GOD_SPEED_PHRASES` | the built-in pattern | Regular expressions, matched case-insensitively against your own typed prompt; any match turns god speed on. They replace the built-in pattern. The variable takes a JSON array or one expression per line. |
+| `band` | `GOD_SPEED_BAND` | `always` | `always`: the band in both states; `on`: only while on; `never`: no band. |
+| `motion` | `GOD_SPEED_MOTION` | on | Off: the band stays still while the model works. |
+| `statusLine` | `GOD_SPEED_STATUS_LINE` | off | On: a status entry reading god speed on or off, beside the band. Claude Code draws its own `⚠` before every plugin's status entry. |
+| `stateFile` | `GOD_SPEED_STATE_FILE` | `~/.local/state/god-speed/state.json` | One JSON line per session for other status lines, the session id inserted before the extension (`state.{session}.json`): `{"version":1,"state":"on","since":"…","by":"prompt","reason":null}`. Rewritten on each change and never read back. Empty: no file. |
+
+A blank variable counts as unset; a value it cannot read is named in a warning and the default applies. No option, variable or file can start a chat with god speed on. The plugin sends nothing anywhere: no install count, no auto-update, no telemetry.
 
 ## Install the skill
 
@@ -121,6 +176,25 @@ Open an [issue](https://github.com/rezzminator/god-speed/issues). The most usefu
 ## Contributing
 
 Pull requests are welcome; read [CONTRIBUTING.md](CONTRIBUTING.md) first. Every line of `SKILL.md` is read on each invocation, so a change should alter the agent's behaviour, not only its wording. Newcomer-sized work is labelled [`good first issue`](https://github.com/rezzminator/god-speed/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+
+## Logs
+
+Errors, warnings and actionable decisions are appended to
+`$PLUGIN_LOG_DIR/god-speed/{errors,warnings,info,debug}.jsonl`; when `PLUGIN_LOG_DIR` is unset, to
+`$HOME/.local/state/god-speed/logs/`. Each row names its event, component and session. Files past 20 MiB move aside to
+`.1` (five generations kept). `plugins/god-speed/libexec/doctor` reads them and prints one line per check. A failing
+log never changes the switch.
+
+## Development
+
+```sh
+npm install
+make check     # unit tests (vitest), function-hook tests (claude plugin test), typecheck, claude plugin validate, structure
+```
+
+To try a checkout in a real session, load it with `claude --plugin-dir plugins/god-speed`. Edit the law in
+`plugins/god-speed/law/SKILL.md`, then copy it to the root: `cp plugins/god-speed/law/SKILL.md SKILL.md`; `make check`
+fails while the two differ. Work lands on `develop`; `main` holds only releases.
 
 ## License
 

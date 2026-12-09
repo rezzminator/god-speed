@@ -1,0 +1,35 @@
+{
+  "name": "god-speed",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A per-chat god speed switch for Claude Code that only you turn on: type \"god speed\", run /god-speed on or click the band, and the model decides every fork alone until you, or it, turn it off; a band above the prompt always shows which.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "vitest run --dir tests && npm run test:hooks",
+    "test:unit": "vitest run --dir tests",
+    "test:hooks": "command -v claude >/dev/null 2>&1 || { echo 'NOT RUN: missing claude'; exit 3; }; claude plugin test plugins/god-speed",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.hooks.json",
+    "validate:plugin": "command -v claude >/dev/null 2>&1 || { echo 'NOT RUN: missing claude'; exit 3; }; claude plugin validate --strict plugins/god-speed",
+    "release:check": "scripts/release-check.sh",
+    "check:structure": "node scripts/check-structure.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
+  },
+  "keywords": [
+    "claude-code",
+    "claude-code-plugin",
+    "autonomy",
+    "god-speed",
+    "skill",
+    "function-hooks",
+    "claude-mods",
+    "professor"
+  ]
+}

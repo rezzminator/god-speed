@@ -1,0 +1,23 @@
+{
+  "name": "professor",
+  "description": "A per-chat god speed switch that only you turn on, shown in a band above the prompt; the model can turn it off, never on.",
+  "owner": {
+    "name": "rezzminator",
+    "url": "https://github.com/rezzminator/god-speed"
+  },
+  "plugins": [
+    {
+      "name": "god-speed",
+      "source": "./plugins/god-speed",
+      "description": "A per-chat god speed switch that only you turn on, shown in a band above the prompt; the model can turn it off, never on.",
+      "homepage": "https://github.com/rezzminator/god-speed",
+      "license": "MIT",
+      "keywords": [
+        "claude-code",
+        "autonomy",
+        "god-speed",
+        "function-hooks"
+      ]
+    }
+  ]
+}
