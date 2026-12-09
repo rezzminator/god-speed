@@ -30,8 +30,8 @@
     "band": {
       "type": "string",
       "title": "band: when the row above the prompt shows",
-      "description": "always: in both states (on in its colour, off one dim row); on: only while god speed is on; never: no row.",
-      "default": "always"
+      "description": "on: only while god speed is on; always: in both states (on in its colour, off one dim row); never: no row.",
+      "default": "on"
     },
     "color": {
       "type": "string",

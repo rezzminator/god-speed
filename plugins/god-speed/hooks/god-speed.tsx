@@ -341,12 +341,14 @@ export const register: Register = (on, config) => {
     return result;
   }).catch(($, e, next) => (!next.called && e.tool === 'Skill' && skillNamesGodSpeed(e.skill) ? { deny: skillRefusal(OFF) } : next(e)));
 
-  on('session.compact', async ($, e, next) => {
-    const result = await next(e);
-    if (e.agentId === undefined && e.trigger !== 'precompute' && result.skip === undefined) {
-      await change(st, $, (s) => ({ next: switchCompacted(s) }));
+  // A compaction is seen by the start it ends in, whoever performed it: a plugin above that answers session.compact
+  // with its own messages never calls on, so session.compact would miss it. A sub-agent's names its agent_id.
+  on('classic.SessionStart', async ($, e, next) => {
+    if (e.source === 'compact' && e.agent_id === undefined) {
+      try { await change(st, $, (s) => ({ next: switchCompacted(s) })); }
+      catch (error) { fault(st, $, 'error', 'compaction-unseen', 'classic.SessionStart', error, `god-speed: marking the compaction failed, the law may not come again: ${message(error)}`); }
     }
-    return result;
+    return next(e);
   }).catch(($, e, next) => next(e));
 
   on('turn.start', ($, e, next) => {

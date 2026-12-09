@@ -6,7 +6,7 @@ const shape = (o: ReturnType<typeof resolveOptions>) => ({ ...o, patterns: o.pat
 
 describe('options', () => {
   it('defaults', () => {
-    expect(shape(resolveOptions({}))).toEqual({ patterns: [DEFAULT_PHRASE], band: 'always', color: 'warning', motion: true, statusLine: false, stateFile: DEFAULT_STATE_FILE, errors: [] });
+    expect(shape(resolveOptions({}))).toEqual({ patterns: [DEFAULT_PHRASE], band: 'on', color: 'warning', motion: true, statusLine: false, stateFile: DEFAULT_STATE_FILE, errors: [] });
   });
 
   it('every option has its variable', () => {
@@ -23,7 +23,7 @@ describe('options', () => {
 
   it('names a bad value and keeps the default', () => {
     expect(shape(resolveOptions({ phrases: ['(', 'ok'], band: 'sometimes', motion: 'maybe' }, { GOD_SPEED_STATUS_LINE: 'yes' }))).toEqual({
-      patterns: ['ok'], band: 'always', color: 'warning', motion: true, statusLine: false, stateFile: DEFAULT_STATE_FILE,
+      patterns: ['ok'], band: 'on', color: 'warning', motion: true, statusLine: false, stateFile: DEFAULT_STATE_FILE,
       errors: ['option phrases "(" ignored: not a regular expression', 'option band "sometimes" ignored: use always, on or never', 'option motion "maybe" ignored: use true, false, 1 or 0', 'GOD_SPEED_STATUS_LINE "yes" ignored: use true, false, 1 or 0'],
     });
     expect(shape(resolveOptions({ phrases: [1] })).patterns).toEqual([DEFAULT_PHRASE]);

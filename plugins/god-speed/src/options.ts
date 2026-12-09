@@ -62,7 +62,7 @@ export function resolveOptions(options: Readonly<Record<string, unknown>>, env: 
 
   const bandRaw = decide(options, env, 'band');
   const word = typeof bandRaw.raw === 'string' ? bandRaw.raw.trim().toLowerCase() : bandRaw.raw;
-  let band: BandMode = 'always';
+  let band: BandMode = 'on';
   if (word === 'always' || word === 'on' || word === 'never') band = word;
   else if (word !== undefined && word !== '') errors.push(`${bandRaw.label} ${JSON.stringify(bandRaw.raw)} ignored: use always, on or never`);
 

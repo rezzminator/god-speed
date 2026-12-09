@@ -12,7 +12,6 @@ const LAW = `# The law\n\n${NEEDLE}`;
 const SUMMARY = [{ role: 'user', content: [{ type: 'text', text: 'This session is being continued from a previous conversation.' }] }];
 const FRAMING = (how: string) => `God speed is on: the user turned it on ${how}. Its law follows and binds every request until god speed is lifted; do not load the god-speed skill.`;
 const STATE_FILE = '/home-test/.local/state/god-speed/state.sess-1.json';
-const OFF_ROW = '○ god speed off · type god speed or /god-speed on';
 const BAND = { plugin: 'god-speed', component: 'AbovePrompt', requestId: 'band', surface: 'terminal' } as const;
 const bandProps = (bodyColumns: number, isWorking = false) => ({ hasSurvey: false, isCollapsed: false, isWorking, maxRows: 3, bodyColumns, scroll: { offset: 0, bodyRows: 3 }, view: {} });
 
@@ -67,7 +66,7 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   // A tool's own result that names the phrase: text in a result never turns god speed on.
   on('tool.call', async () => ({ result: 'output: god speed' }) as never);
   on('tool.offer', async () => ({ isOffered: true }));
-  on('session.compact', async (_$, e) => ({ messages: e.messages }));
+  on('classic.SessionStart', async () => ({}));
   on('turn.start', async (_$, e) => ({ turnId: e.turnId }));
   on('turn.complete', async () => ({ text: '' }));
   return { clock, files, reads, toasts, statuses, tools, prompts, screen, registered, rows, invalidated, api, looks: () => looks };
@@ -130,10 +129,10 @@ async function lastContext(w: World): Promise<readonly string[] | undefined> {
 }
 
 describe('god speed', () => {
-  test('starts off: the off band, no status entry and the off state file', async ($, on) => {
+  test('starts off: no band, no status entry and the off state file', async ($, on) => {
     const w = world(on);
     await start($);
-    expect(await band($)).toEqual([OFF_ROW]);
+    expect(await band($)).toEqual([]);
     expect(w.statuses).toEqual([]);
     expect(w.files.get(STATE_FILE)).toBe('{"version":1,"state":"off","since":null,"by":null,"reason":null}\n');
     expect(w.tools).toEqual(['god_speed_off']);
@@ -145,7 +144,7 @@ describe('god speed', () => {
   test('a /god-speed another owner holds: a clean start, one info row naming the holder, the status entry and the state file', async ($, on) => {
     const w = world(on, { GOD_SPEED_STATUS_LINE: '1' }, [{ name: 'other', description: 'x', source: 'builtin' }, USER_SKILL]);
     await start($);
-    expect(await band($)).toEqual([OFF_ROW]);
+    expect(await band($)).toEqual([]);
     expect(w.statuses).toEqual(['○ god speed off']);
     expect(w.files.get(STATE_FILE)).toBe('{"version":1,"state":"off","since":null,"by":null,"reason":null}\n');
     await start($);
@@ -224,7 +223,7 @@ describe('god speed', () => {
     for (const kind of ['sdk', 'task-notification', 'scheduled-trigger', 'peer', 'peer-send-message'] as const) await say($, 'god speed', kind);
     await say($, 'god speed', 'composer', true);
     expect(w.prompts.map((p) => p.context)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
-    expect(await band($)).toEqual([OFF_ROW]);
+    expect(await band($)).toEqual([]);
     expect(w.toasts).toEqual([]);
   });
 
@@ -256,7 +255,7 @@ describe('god speed', () => {
     expect((await command($, 'status')).text).toBe('God speed is off.');
   });
 
-  test('the band: a press turns it on, the lift button turns it off', async ($, on) => {
+  test('the band: a press turns it on, the lift button turns it off', { options: { band: 'always' } }, async ($, on) => {
     const w = world(on);
     await start($);
     await press($, 'god-speed-on');
@@ -268,7 +267,7 @@ describe('god speed', () => {
     expect(await band($, 120)).toEqual(['○ god speed off · lifted by you 3m ago · type god speed or /god-speed on']);
   });
 
-  test('the model lifts it from the main chat; the tool is idempotent while off', async ($, on) => {
+  test('the model lifts it from the main chat; the tool is idempotent while off', { options: { band: 'always' } }, async ($, on) => {
     const w = world(on);
     await start($);
     await say($, 'god speed');
@@ -333,19 +332,20 @@ describe('god speed', () => {
     expect(w.looks()).toBe(0);
   });
 
+  // A compaction is seen by its start, whoever compacted: a plugin that answers session.compact itself never calls on.
   test('after a main-chat compaction the law comes again only when the summary dropped it, never after a sub-agent one', async ($, on) => {
     const w = world(on);
     await start($);
     await say($, 'god speed');
-    await $.session.compact({ trigger: 'auto', agentId: 'a1', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
-    await $.session.compact({ trigger: 'precompute', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
+    await $.classic.SessionStart({ source: 'compact', agent_id: 'a1' });
+    await $.classic.SessionStart({ source: 'resume' });
     await say($, 'one');
     expect(await lastContext(w)).toBeUndefined();
-    await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
+    await $.classic.SessionStart({ source: 'compact' });
     await say($, 'two');
     expect(await lastContext(w)).toEqual([FRAMING('earlier in this chat'), LAW]);
     w.api.answer = [...SUMMARY, { role: 'user', content: [{ type: 'text', text: `<system-reminder>${LAW}</system-reminder>` }] }];
-    await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
+    await $.classic.SessionStart({ source: 'compact' });
     await say($, 'three');
     expect(await lastContext(w)).toEqual(['God speed is still on: its law, given earlier in this chat, still binds.']);
     await say($, 'four');
@@ -358,7 +358,7 @@ describe('god speed', () => {
     await start($);
     await say($, 'god speed');
     w.api.answer = { deny: 'no transcript' };
-    await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
+    await $.classic.SessionStart({ source: 'compact' });
     await say($, 'one');
     expect(await lastContext(w)).toEqual([FRAMING('earlier in this chat'), LAW]);
     await end($);
@@ -368,14 +368,14 @@ describe('god speed', () => {
   test('a compaction while off after god speed ran restates off once; a chat that never used it gets nothing', async ($, on) => {
     const w = world(on);
     await start($);
-    await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
+    await $.classic.SessionStart({ source: 'compact' });
     await say($, 'zero');
     expect(await lastContext(w)).toBeUndefined();
     await say($, 'god speed');
     expect(await lastContext(w)).toEqual([FRAMING('with this prompt'), LAW]);
     expect(w.looks()).toBe(1);
     await $.tool.run({ tool: TOOL, reason: 'user said stop' } as never);
-    await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
+    await $.classic.SessionStart({ source: 'compact' });
     expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual({ result: 'output: god speed', context: ['God speed is off. Ask the user at forks.'] });
     await say($, 'one');
     expect(await lastContext(w)).toBeUndefined();
