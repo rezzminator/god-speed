@@ -62,7 +62,7 @@ The skill lives in the model's context: you cannot see whether it is on, and the
 - **The model's tool turns it off only.** `god_speed_off` takes a `reason`; the main chat may call it when you lift god speed in words, or when your prompt only quoted or asked about the phrase. No tool, command, skill load, sub-agent, tool result, file or environment variable lets the model turn god speed on.
 - `/god-speed status` prints the state. The command runs without a model turn.
 - Each change shows a toast naming who made it, and the model's reason when it was the model.
-- The prompt that turns god speed on carries the law; each later prompt carries one line saying it is still on, and the first prompt after a compaction carries the law again. Your system prompt is never touched, so the prompt cache stays warm. Sub-agents receive none of it.
+- The prompt that turns god speed on carries the law, and later prompts carry nothing more. A lift sends one line, and turning it on again while the law is still in the chat sends one line instead of the law; after a compaction, the first prompt carries the law again only when the summary dropped it. Your system prompt is never touched, so the prompt cache stays warm. Sub-agents receive none of it.
 - God speed starts off in every new chat and after `/clear`, and stays as it was across a plugin reload, a compaction and a resume.
 
 ### Install the plugin

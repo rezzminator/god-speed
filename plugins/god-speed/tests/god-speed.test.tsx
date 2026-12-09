@@ -5,8 +5,11 @@ import { describe, expect, mock, test, type Engine } from 'claude-code/testing';
 
 const T0 = 1_800_000_000_000;
 const TOOL = 'mcp__god-speed__god_speed_off';
-const LAW_FILE = '---\nname: god-speed\ndescription: test law\n---\n\n# The law\n\nDecide every fork.\n';
-const LAW = '# The law\n\nDecide every fork.';
+/** The law's first line over 80 characters is what the context is searched for. */
+const NEEDLE = 'Decide every fork yourself and carry the work to done; report what you decided and why, once, at the end.';
+const LAW_FILE = `---\nname: god-speed\ndescription: test law\n---\n\n# The law\n\n${NEEDLE}\n`;
+const LAW = `# The law\n\n${NEEDLE}`;
+const SUMMARY = [{ role: 'user', content: [{ type: 'text', text: 'This session is being continued from a previous conversation.' }] }];
 const FRAMING = (how: string) => `God speed is on: the user turned it on ${how}. Its law follows and binds every request until god speed is lifted; do not load the god-speed skill.`;
 const STATE_FILE = '/home-test/.local/state/god-speed/state.sess-1.json';
 const OFF_ROW = '○ god speed off · type god speed or /god-speed on';
@@ -19,7 +22,11 @@ const USER_SKILL: CommandInfo = { name: 'god-speed', description: 'Full autonomy
 const LISTING = ['The following skills are available for use with the Skill tool:', '', '- greet: Greets.', '- god-speed: Full autonomy, never stops to ask.', '- docs-kit:pdf: Reads PDFs.'].join('\n');
 
 /** `held`: the commands $.command.list() names when /god-speed is refused, as by a holder of that name. */
+/** `api`: what `$.session.messages({ as: "api" })` answers, a `{ deny }` refusing it; `looks` counts the reads. */
 function world(on: On, env: Record<string, string> = {}, held?: readonly CommandInfo[]) {
+  const api: { answer: unknown } = { answer: SUMMARY };
+  let looks = 0;
+  on('session.messages', async () => { looks += 1; const a = api.answer as { deny?: string }; return (Array.isArray(a) ? { value: a } : { deny: a.deny }) as never; });
   mock.env(on, { HOME: '/home-test', ...env });
   const clock = mock.clock(on, { now: T0 });
   const files = new Map<string, string>();
@@ -63,7 +70,7 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   on('session.compact', async (_$, e) => ({ messages: e.messages }));
   on('turn.start', async (_$, e) => ({ turnId: e.turnId }));
   on('turn.complete', async () => ({ text: '' }));
-  return { clock, files, reads, toasts, statuses, tools, prompts, screen, registered, rows, invalidated };
+  return { clock, files, reads, toasts, statuses, tools, prompts, screen, registered, rows, invalidated, api, looks: () => looks };
 }
 
 type World = ReturnType<typeof world>;
@@ -191,7 +198,7 @@ describe('god speed', () => {
     expect(w.statuses).toEqual(['○ god speed off', '⚡ god speed on', '○ god speed off']);
   });
 
-  test("the user's typed phrase turns it on with the law once, then the still-on line", async ($, on) => {
+  test("the user's typed phrase turns it on with the law once, then nothing", async ($, on) => {
     const w = world(on);
     await start($);
     await say($, 'fix the tests, godspeed');
@@ -199,7 +206,8 @@ describe('god speed', () => {
     expect(w.toasts).toEqual(['⚡ God speed on, turned on by you']);
     expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"on","since":"${new Date(T0).toISOString()}","by":"prompt","reason":null}\n`);
     await say($, 'and the docs');
-    expect(await lastContext(w)).toEqual(['God speed is still on.']);
+    expect(await lastContext(w)).toBeUndefined();
+    expect(w.looks()).toBe(0);
     expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '2 requests', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
   });
 
@@ -233,8 +241,9 @@ describe('god speed', () => {
     await $.prompt.submit({ text: '/god-speed status', wait: false, origin: { kind: 'composer' }, command: { name: 'god-speed', args: 'status' } } as never);
     expect(w.toasts).toEqual(['⚡ God speed on, turned on by you', '○ God speed off, lifted by you', '⚡ God speed on, turned on by you', '○ God speed off, lifted by you']);
     expect(w.prompts.map((p) => p.context)).toEqual([undefined]);
+    // Never told it was on, the model needs no line that it is off.
     await say($, 'next');
-    expect(await lastContext(w)).toEqual(['God speed is off: the user lifted it with /god-speed off. Ask the user at forks again.']);
+    expect(await lastContext(w)).toBeUndefined();
   });
 
   test('a command run not typed by the user cannot turn it on', async ($, on) => {
@@ -307,21 +316,70 @@ describe('god speed', () => {
     expect(w.reads.map((path) => path.slice(path.lastIndexOf('/law/')))).toEqual(['/law/SKILL.md']);
   });
 
-  test('the law comes again after a main-chat compaction, never after a sub-agent one', async ($, on) => {
+  test('on again after a lift sends one short line, never the law', async ($, on) => {
+    const w = world(on);
+    await start($);
+    await say($, 'god speed');
+    await command($, 'off');
+    await say($, 'one');
+    expect(await lastContext(w)).toEqual(['God speed is off: the user lifted it with /god-speed off. Ask the user at forks again.']);
+    await command($, 'on');
+    await say($, 'two');
+    expect(await lastContext(w)).toEqual(['God speed is on again: the user turned it on with /god-speed on. Its law, given earlier in this chat, binds every request until god speed is lifted.']);
+    await command($, 'off');
+    await command($, 'on');
+    await say($, 'three');
+    expect(await lastContext(w)).toBeUndefined();
+    expect(w.looks()).toBe(0);
+  });
+
+  test('after a main-chat compaction the law comes again only when the summary dropped it, never after a sub-agent one', async ($, on) => {
     const w = world(on);
     await start($);
     await say($, 'god speed');
     await $.session.compact({ trigger: 'auto', agentId: 'a1', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
-    await say($, 'one');
-    expect(await lastContext(w)).toEqual(['God speed is still on.']);
     await $.session.compact({ trigger: 'precompute', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
+    await say($, 'one');
+    expect(await lastContext(w)).toBeUndefined();
+    await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
     await say($, 'two');
-    expect(await lastContext(w)).toEqual(['God speed is still on.']);
+    expect(await lastContext(w)).toEqual([FRAMING('earlier in this chat'), LAW]);
+    w.api.answer = [...SUMMARY, { role: 'user', content: [{ type: 'text', text: `<system-reminder>${LAW}</system-reminder>` }] }];
     await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
     await say($, 'three');
-    expect(await lastContext(w)).toEqual([FRAMING('earlier in this chat'), LAW]);
+    expect(await lastContext(w)).toEqual(['God speed is still on: its law, given earlier in this chat, still binds.']);
     await say($, 'four');
-    expect(await lastContext(w)).toEqual(['God speed is still on.']);
+    expect(await lastContext(w)).toBeUndefined();
+    expect(w.looks()).toBe(2);
+  });
+
+  test('a refused context read sends the law and logs a warning', async ($, on) => {
+    const w = world(on);
+    await start($);
+    await say($, 'god speed');
+    w.api.answer = { deny: 'no transcript' };
+    await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
+    await say($, 'one');
+    expect(await lastContext(w)).toEqual([FRAMING('earlier in this chat'), LAW]);
+    await end($);
+    expect(w.rows.filter((r) => r.level === 'warning').map((r) => r.event)).toEqual(['law-look-failed']);
+  });
+
+  test('a compaction while off after god speed ran restates off once; a chat that never used it gets nothing', async ($, on) => {
+    const w = world(on);
+    await start($);
+    await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
+    await say($, 'zero');
+    expect(await lastContext(w)).toBeUndefined();
+    await say($, 'god speed');
+    expect(await lastContext(w)).toEqual([FRAMING('with this prompt'), LAW]);
+    expect(w.looks()).toBe(1);
+    await $.tool.run({ tool: TOOL, reason: 'user said stop' } as never);
+    await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never });
+    expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual({ result: 'output: god speed', context: ['God speed is off. Ask the user at forks.'] });
+    await say($, 'one');
+    expect(await lastContext(w)).toBeUndefined();
+    expect(w.looks()).toBe(1);
   });
 
   test('a lift mid-turn reaches the next main-chat tool result, never a sub-agent one', async ($, on) => {

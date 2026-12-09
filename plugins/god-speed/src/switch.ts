@@ -1,41 +1,57 @@
-// The switch: god speed on or off for one chat, who changed it last and why, and the line the model still owes
-// (`due`). Every transition is here; the adapter only stores the value ($.state, kept with the transcript).
+// The switch: god speed on or off for one chat, who changed it last and why, and what the model last read about it
+// (`told`, `hasLaw`, `restate`). Every transition is here; the adapter only stores the value ($.state, kept with the
+// transcript).
 
-import type { GodSpeed, GodSpeedDue, GodSpeedWho } from '../contract';
+import type { GodSpeed, GodSpeedTold, GodSpeedWho } from '../contract';
 
 export type { GodSpeed };
 export type Who = GodSpeedWho;
-export type Due = GodSpeedDue;
+export type Told = GodSpeedTold;
 
-export const OFF: GodSpeed = { isOn: false, since: null, by: null, reason: null, requests: 0, due: null };
+export const OFF: GodSpeed = { isOn: false, since: null, by: null, reason: null, requests: 0, told: null, hasLaw: false, restate: false };
 
 const WHO: readonly unknown[] = ['prompt', 'command', 'band', 'model', null];
-const DUE: readonly unknown[] = ['law', 'law-again', 'lift', null];
+const TOLD: readonly unknown[] = ['on', 'off', null];
+/** The shape before `told`: the line still owed. */
+const OLD_DUE: readonly unknown[] = ['law', 'law-again', 'lift', null];
 
 /** A stored value as the switch, or OFF when it is absent or not one: a bad value never reads as on. */
 export function switchRead(value: unknown): GodSpeed {
   if (typeof value !== 'object' || value === null) return OFF;
   const v = value as Record<string, unknown>;
   const ok = typeof v.isOn === 'boolean' && (v.since === null || typeof v.since === 'number') && WHO.includes(v.by)
-    && (v.reason === null || typeof v.reason === 'string') && typeof v.requests === 'number' && DUE.includes(v.due);
-  return ok ? { isOn: v.isOn as boolean, since: v.since as number | null, by: v.by as Who | null, reason: v.reason as string | null, requests: v.requests as number, due: v.due as Due } : OFF;
+    && (v.reason === null || typeof v.reason === 'string') && typeof v.requests === 'number';
+  if (!ok) return OFF;
+  const base = { isOn: v.isOn as boolean, since: v.since as number | null, by: v.by as Who | null, reason: v.reason as string | null, requests: v.requests as number };
+  if (TOLD.includes(v.told) && (v.hasLaw === null || typeof v.hasLaw === 'boolean') && typeof v.restate === 'boolean') {
+    return { ...base, told: v.told as Told, hasLaw: v.hasLaw as boolean | null, restate: v.restate as boolean };
+  }
+  if (!('told' in v) && OLD_DUE.includes(v.due)) return { ...base, ...switchReadOldDue(base.isOn, base.since, v.due), hasLaw: null };
+  return OFF;
 }
 
-/** On by one of the user's three doors; the law is due. Already on: unchanged. */
+/** The old shape's owed line as what the model was last told: a law still owed means it was told nothing yet. */
+function switchReadOldDue(isOn: boolean, since: number | null, due: unknown): { told: Told; restate: boolean } {
+  if (isOn) return { told: due === 'law' ? null : 'on', restate: due === 'law-again' };
+  return { told: due === 'lift' ? 'on' : since === null ? null : 'off', restate: false };
+}
+
+/** On by one of the user's three doors. Already on: unchanged. What the model was told stays: the line owed follows from it. */
 export function switchOn(s: GodSpeed, by: Exclude<Who, 'model'>, now: number): GodSpeed {
   if (s.isOn) return s;
-  return { isOn: true, since: now, by, reason: null, requests: 0, due: 'law' };
+  return { ...s, isOn: true, since: now, by, reason: null, requests: 0 };
 }
 
-/** Off by the user or the model. The model's tool answer already tells it, so only a user's lift leaves a line due. */
+/** Off by the user or the model. The model's tool answer already tells it, so only a user's lift leaves a line owed. */
 export function switchOff(s: GodSpeed, by: Who, now: number, reason: string | null = null): GodSpeed {
   if (!s.isOn) return s;
-  return { isOn: false, since: now, by, reason, requests: s.requests, due: by === 'model' ? null : 'lift' };
+  const off: GodSpeed = { ...s, isOn: false, since: now, by, reason, requests: s.requests };
+  return by === 'model' ? { ...off, told: 'off', restate: false } : off;
 }
 
-/** After a main-chat compaction the law left the context: it is due again while on. */
+/** After a main-chat compaction: whether the law survived the summary is unknown, and a chat told anything is told again. */
 export function switchCompacted(s: GodSpeed): GodSpeed {
-  return s.isOn ? { ...s, due: 'law-again' } : s;
+  return { ...s, hasLaw: null, restate: s.told !== null ? true : s.restate };
 }
 
 export const REASON_MAX = 200;

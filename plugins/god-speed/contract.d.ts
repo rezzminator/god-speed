@@ -1,8 +1,8 @@
 /** Who changed the switch: the user's prompt, the user's command, the user's press on the band, or the model's tool. */
 export type GodSpeedWho = 'prompt' | 'command' | 'band' | 'model';
 
-/** What the next main-chat prompt (or the running turn's next tool result) carries for the model. */
-export type GodSpeedDue = 'law' | 'law-again' | 'lift' | null;
+/** What the model last read about the switch in this chat; null before it was told anything. */
+export type GodSpeedTold = 'on' | 'off' | null;
 
 /** The switch for one chat. */
 export type GodSpeed = {
@@ -14,7 +14,11 @@ export type GodSpeed = {
   reason: string | null;
   /** The user's prompts god speed has carried since it went on. */
   requests: number;
-  due: GodSpeedDue;
+  told: GodSpeedTold;
+  /** Whether the law body is in the model's context; null after a compaction, until the context is read. */
+  hasLaw: boolean | null;
+  /** A compaction happened since the model was last told: what it knows went through a summary. */
+  restate: boolean;
 };
 
 declare module 'claude-code' {

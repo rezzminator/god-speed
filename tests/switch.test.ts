@@ -3,28 +3,44 @@ const HELD_LINE = "The standalone god-speed skill is installed too: this plugin 
 import { commandRun, durationText, OFF, statusText, switchCompacted, switchOff, switchOn, switchRead, toastText, toolLift, type GodSpeed } from '../plugins/god-speed/src/switch';
 
 const T = 1_000_000;
-const ON: GodSpeed = { isOn: true, since: T, by: 'prompt', reason: null, requests: 2, due: null };
+const ON: GodSpeed = { isOn: true, since: T, by: 'prompt', reason: null, requests: 2, told: 'on', hasLaw: true, restate: false };
+const BASE = { since: T, by: 'command', reason: null, requests: 2 } as const;
 
 describe('switch', () => {
   it('reads a stored switch, and anything else as off', () => {
     expect(switchRead(ON)).toEqual(ON);
-    for (const bad of [undefined, null, 'on', { isOn: 'yes' }, { ...ON, by: 'agent' }, { ...ON, due: 'maybe' }]) expect(switchRead(bad)).toEqual(OFF);
+    for (const bad of [undefined, null, 'on', { isOn: 'yes' }, { ...ON, by: 'agent' }, { ...ON, told: 'maybe' }, { ...ON, hasLaw: 'yes' }, { ...ON, restate: null }, { ...BASE, isOn: true, due: 'maybe' }, { ...BASE, isOn: true, due: null, told: 'on' }]) expect(switchRead(bad)).toEqual(OFF);
   });
 
-  it('turns on with the law due, and leaves an on switch as it is', () => {
-    expect(switchOn(OFF, 'band', T)).toEqual({ isOn: true, since: T, by: 'band', reason: null, requests: 0, due: 'law' });
+  it.each([
+    [true, T, null, 'on', false],
+    [true, T, 'law', null, false],
+    [true, T, 'law-again', 'on', true],
+    [false, T, 'lift', 'on', false],
+    [false, T, null, 'off', false],
+    [false, null, null, null, false],
+  ] as const)('reads the old shape: on %s, since %s, due %j as told %j, restate %s', (isOn, since, due, told, restate) => {
+    expect(switchRead({ ...BASE, isOn, since, due })).toEqual({ ...BASE, isOn, since, told, hasLaw: null, restate });
+  });
+
+  it('turns on keeping what the model was told, and leaves an on switch as it is', () => {
+    expect(switchOn(OFF, 'band', T)).toEqual({ isOn: true, since: T, by: 'band', reason: null, requests: 0, told: null, hasLaw: false, restate: false });
+    expect(switchOn({ ...OFF, since: T - 1, by: 'band', told: 'off', hasLaw: true, restate: true }, 'command', T)).toEqual({ isOn: true, since: T, by: 'command', reason: null, requests: 0, told: 'off', hasLaw: true, restate: true });
     expect(switchOn(ON, 'command', T + 5)).toBe(ON);
   });
 
-  it('turns off: a user lift leaves the lift line due, the model lift none', () => {
-    expect(switchOff(ON, 'command', T + 1)).toEqual({ isOn: false, since: T + 1, by: 'command', reason: null, requests: 2, due: 'lift' });
-    expect(switchOff(ON, 'model', T + 1, 'asked')).toEqual({ isOn: false, since: T + 1, by: 'model', reason: 'asked', requests: 2, due: null });
+  it('turns off: a user lift keeps what the model was told, the model lift is the telling', () => {
+    expect(switchOff(ON, 'command', T + 1)).toEqual({ isOn: false, since: T + 1, by: 'command', reason: null, requests: 2, told: 'on', hasLaw: true, restate: false });
+    expect(switchOff({ ...ON, restate: true }, 'model', T + 1, 'asked')).toEqual({ isOn: false, since: T + 1, by: 'model', reason: 'asked', requests: 2, told: 'off', hasLaw: true, restate: false });
     expect(switchOff(OFF, 'band', T)).toBe(OFF);
   });
 
-  it('owes the law again after a compaction only while on', () => {
-    expect(switchCompacted(ON).due).toBe('law-again');
-    expect(switchCompacted(OFF)).toBe(OFF);
+  it.each([
+    ['on and told', ON, { ...ON, hasLaw: null, restate: true }],
+    ['off and told off', { ...ON, isOn: false, told: 'off' }, { ...ON, isOn: false, told: 'off', hasLaw: null, restate: true }],
+    ['never told', OFF, { ...OFF, hasLaw: null, restate: false }],
+  ] as const)('a compaction %s: the law unknown, restated only once told', (_name, s, after) => {
+    expect(switchCompacted(s as GodSpeed)).toEqual(after);
   });
 
   it('answers the model tool', () => {
@@ -32,7 +48,7 @@ describe('switch', () => {
     expect(toolLift(ON, { reason: '  ', now: T })).toEqual({ deny: 'god_speed_off needs a reason: what the user said, or why the phrase was no order.' });
     expect(toolLift(OFF, { reason: 'stop', now: T })).toEqual({ text: 'God speed is already off; nothing changed.', next: OFF });
     const long = 'r'.repeat(201);
-    expect(toolLift(ON, { reason: long, now: T + 9 })).toEqual({ text: 'God speed is off. Ask the user at forks again.', next: { isOn: false, since: T + 9, by: 'model', reason: 'r'.repeat(200), requests: 2, due: null } });
+    expect(toolLift(ON, { reason: long, now: T + 9 })).toEqual({ text: 'God speed is off. Ask the user at forks again.', next: { isOn: false, since: T + 9, by: 'model', reason: 'r'.repeat(200), requests: 2, told: 'off', hasLaw: true, restate: false } });
   });
 
   it.each([

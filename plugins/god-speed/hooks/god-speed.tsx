@@ -3,7 +3,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code';
 import { bandLayout, LIFT_LABEL } from '../src/band';
 import { inkOn } from '../src/color';
 import { COMMAND_SPEC, commandHolder } from '../src/command';
-import { dueLines, lawBody, promptContext, skillNamesGodSpeed, skillRefusal } from '../src/context';
+import { lawBody, lawLookNeeded, lawNeedle, lineOwed, messagesHoldText, owedLines, promptContext, promptSwitch, skillNamesGodSpeed, skillRefusal } from '../src/context';
 import { resolveOptions, type Options } from '../src/options';
 import { skillListingWithout } from '../src/skill-listing';
 import { levelRow, onScreen, pluginLogDir, PluginLogQueue, type FlushResult, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
@@ -122,6 +122,23 @@ async function loadOptions(st: State, $: EngineInterface, config: Readonly<Recor
 async function lawText(st: State, $: EngineInterface): Promise<string> {
   if (st.law === undefined) st.law = lawBody(await $.fs.read(`${$.plugin.root}/law/SKILL.md`));
   return st.law;
+}
+
+/**
+ * Whether the law is in the model's context, by reading the messages the next request is built from; asked only when a
+ * line is owed and `hasLaw` is unknown. A failed look is never "present": the law is sent.
+ */
+async function lawInContext(st: State, $: EngineInterface, law: string, where: string): Promise<boolean> {
+  try {
+    const needle = lawNeedle(law);
+    if (needle === '') throw new Error('the law has no line over 80 characters to look for');
+    const messages: unknown = await $.session.messages({ as: 'api' });
+    if (!Array.isArray(messages)) throw new Error(`the read was refused: ${String((messages as { deny?: unknown } | null)?.deny)}`);
+    return messagesHoldText(messages, needle);
+  } catch (error) {
+    fault(st, $, 'warning', 'law-look-failed', where, error, `god-speed: reading the context for the law failed, so the law is sent: ${message(error)}`);
+    return false;
+  }
 }
 
 async function writeStateFile(st: State, $: EngineInterface, s: GodSpeed): Promise<void> {
@@ -248,7 +265,7 @@ export const register: Register = (on, config) => {
     return next(e);
   });
 
-  // The user's own typed prompt is the only prompt that can turn god speed on; every main-chat prompt carries what is due.
+  // The user's own typed prompt is the only prompt that can turn god speed on; a main-chat prompt carries the line owed.
   on('prompt.submit', async ($, e, next) => {
     // `/god-speed …` already decided at command.run; its line names the phrase and must not turn god speed on.
     if (e.command?.name === COMMAND) return next(e);
@@ -256,7 +273,9 @@ export const register: Register = (on, config) => {
       const law = await lawText(st, $);
       const now = await $.clock.now();
       const isUser = isUserOrigin(e.origin.kind) && e.isMeta !== true;
-      const out = await change(st, $, (s) => promptContext(s, { text: e.text, isUser, now }, st.options.patterns, law));
+      const prompt = { text: e.text, isUser, now };
+      const lawFound = lawLookNeeded(promptSwitch(switchRead(await read($, SWITCH)), prompt, st.options.patterns)) && await lawInContext(st, $, law, 'prompt.submit');
+      const out = await change(st, $, (s) => promptContext(s, prompt, st.options.patterns, law, lawFound));
       if (st.options.stateFile !== '' && st.fileSession !== (await $.session.id())) await writeStateFile(st, $, out.next);
       if (out.context.length > 0) return next({ ...e, context: [...(e.context ?? []), ...out.context] });
     } catch (error) {
@@ -304,18 +323,20 @@ export const register: Register = (on, config) => {
   }).catch(() => ({ deny: 'god-speed: lifting failed; god speed may still be on. Tell the user.' }));
 
   // A Skill call naming the law loads nothing: off, only the user turns it on; on, the law is already here.
-  // Every other main-chat tool result carries a law or lift that came due mid-turn.
+  // Every other main-chat tool result carries a line owed mid-turn.
   on('tool.call', async ($, e, next) => {
     if (e.tool === 'Skill' && skillNamesGodSpeed(e.skill)) return { deny: skillRefusal(switchRead(await read($, SWITCH))) };
     const result = await next(e);
     if (e.agentId !== undefined || e.tool === TOOL_LISTED || result.deny !== undefined || result.isError === true) return result;
     try {
-      if (switchRead(await read($, SWITCH)).due === null) return result;
+      const before = switchRead(await read($, SWITCH));
+      if (!lineOwed(before)) return result;
       const law = await lawText(st, $);
-      const { lines } = await change(st, $, (s) => dueLines(s, law));
+      const lawFound = lawLookNeeded(before) && await lawInContext(st, $, law, 'tool.call');
+      const { lines } = await change(st, $, (s) => owedLines(s, law, s.hasLaw ?? lawFound));
       if (lines.length > 0) return { ...result, context: [...(result.context ?? []), ...lines] };
     } catch (error) {
-      fault(st, $, 'warning', 'due-line-failed', 'tool.call', error, `god-speed: adding the due line to the tool result failed: ${message(error)}`);
+      fault(st, $, 'warning', 'owed-line-failed', 'tool.call', error, `god-speed: adding the owed line to the tool result failed: ${message(error)}`);
     }
     return result;
   }).catch(($, e, next) => (!next.called && e.tool === 'Skill' && skillNamesGodSpeed(e.skill) ? { deny: skillRefusal(OFF) } : next(e)));

@@ -19,7 +19,8 @@ plugin_log_fallback() {
 # FAIL: data loss or a broken plugin; WARN: the operator acts. A warning event not listed is summed into one ok line.
 PLUGIN_EVENTS='bad-options|WARN|correct the named option or GOD_SPEED_ variable; its default applies meanwhile
 band-press-failed|FAIL|use /god-speed on or off; read the named cause
-due-line-failed|WARN|the model missed one god speed line; the next prompt carries it
+owed-line-failed|WARN|the model missed one god speed line; the next prompt carries it
+law-look-failed|WARN|the law was sent in full instead of a short line; read the named cause
 log-capped|WARN|lower the row rate; the writer moved the full file aside
 plugin-log-rows-dropped|FAIL|make the plugin log folder writable and clear a stale lock
 prompt-failed|FAIL|read the named cause; god speed kept its state, use /god-speed status

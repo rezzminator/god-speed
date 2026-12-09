@@ -3,7 +3,7 @@ import { bandLayout, cells, REMINDER, titlePieces, trailAt, type BandView, type 
 import { OFF, switchOff, switchOn, type GodSpeed } from '../plugins/god-speed/src/switch';
 
 const T = 10_000_000;
-const ON: GodSpeed = { ...switchOn(OFF, 'prompt', T), requests: 3, due: null };
+const ON: GodSpeed = { ...switchOn(OFF, 'prompt', T), requests: 3, told: 'on', hasLaw: true };
 const view = (columns: number, extra: Partial<BandView> = {}): BandView => ({ columns, now: T + 12 * 60_000, frame: 0, isWorking: false, motion: true, mode: 'always', ...extra });
 const still = [{ text: ' ↯ GOD SPEED ', lit: false }];
 
