@@ -30,13 +30,19 @@
     "band": {
       "type": "string",
       "title": "band: when the row above the prompt shows",
-      "description": "always: in both states (on green, off one dim row); on: only while god speed is on; never: no row.",
+      "description": "always: in both states (on in its colour, off one dim row); on: only while god speed is on; never: no row.",
       "default": "always"
+    },
+    "color": {
+      "type": "string",
+      "title": "color: the band's colour while god speed is on",
+      "description": "A Claude Code theme colour name, which follows your theme (suggestion, remember, success, error, warning, merged, claude, permission, planMode, autoAccept, promptBorder, bashBorder, ide), or a hex colour such as #ffb000. Default: warning, the theme's gold.",
+      "default": "warning"
     },
     "motion": {
       "type": "boolean",
       "title": "motion: sweep the band while a turn runs",
-      "description": "On: while the model works under god speed, a light sweep travels through the band's letters. Off: the band stays still.",
+      "description": "On: while the model works under god speed, a notch sweeps through the band's letters. Off: the band stays still.",
       "default": true
     },
     "statusLine": {

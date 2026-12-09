@@ -14,7 +14,7 @@ the standalone skill `SKILL.md` for Claude Code, Codex and OpenCode.
 - `plugins/god-speed/`: everything that installs, and nothing else — the directory scans only this folder, so dev files never go in it; `tests/` there is the exception `claude plugin test` requires.
 - `plugins/god-speed/law/SKILL.md`: the law's one source; the hooks read its body from the plugin root. The repo-root `SKILL.md` is its byte-equal copy for skill-only installs; the plugin has no `skills/` directory.
 - `plugins/god-speed/hooks/god-speed.tsx`: the one hooks module `hooks.json` loads, a thin adapter over `plugins/god-speed/src/`.
-- `plugins/god-speed/src/`: every decision, pure and unit-tested — `phrase`, `switch`, `context`, `band`, `state-file`, `options`, `plugin-log`, `version`, `command`, `skill-listing`; root `tests/` holds one vitest file per concern.
+- `plugins/god-speed/src/`: every decision, pure and unit-tested — `phrase`, `switch`, `context`, `band`, `color`, `state-file`, `options`, `plugin-log`, `version`, `command`, `skill-listing`; root `tests/` holds one vitest file per concern.
 - `plugins/god-speed/contract.d.ts`: the switch the host keeps with the transcript, declared for `$.state`; `plugin.json` names it in `types`, `plugins/god-speed/src/switch.ts` takes its types from it, and it imports nothing.
 - `plugins/god-speed/tests/`: the function-hook tests on the `claude plugin test` kit.
 - `plugins/god-speed/libexec/doctor`: reads the plugin log and prints one line per check.

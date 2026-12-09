@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, Register, Timer } from 'claude-code';
 import { bandLayout, LIFT_LABEL } from '../src/band';
+import { inkOn } from '../src/color';
 import { COMMAND_SPEC, commandHolder } from '../src/command';
 import { dueLines, lawBody, promptContext, skillNamesGodSpeed, skillRefusal } from '../src/context';
 import { resolveOptions, type Options } from '../src/options';
@@ -106,6 +107,7 @@ async function loadOptions(st: State, $: EngineInterface, config: Readonly<Recor
   st.options = resolveOptions(config, {
     GOD_SPEED_PHRASES: await $.env.get('GOD_SPEED_PHRASES'),
     GOD_SPEED_BAND: await $.env.get('GOD_SPEED_BAND'),
+    GOD_SPEED_COLOR: await $.env.get('GOD_SPEED_COLOR'),
     GOD_SPEED_MOTION: await $.env.get('GOD_SPEED_MOTION'),
     GOD_SPEED_STATUS_LINE: await $.env.get('GOD_SPEED_STATUS_LINE'),
     GOD_SPEED_STATE_FILE: await $.env.get('GOD_SPEED_STATE_FILE'),
@@ -364,12 +366,13 @@ export const register: Register = (on, config) => {
         </Box>
       );
     }
-    const tone = { strong: { bold: true, color: 'success' }, plain: { color: 'success' }, quiet: { color: 'success', dimColor: true, italic: true }, sep: { dimColor: true } } as const;
+    const fill = st.options.color, ink = inkOn(fill);
+    const tone = { strong: { bold: true, color: fill }, plain: { color: fill }, quiet: { color: fill, dimColor: true, italic: true }, sep: { dimColor: true } } as const;
     return (
       <Box flexDirection="row" marginTop={gap}>
-        <Text key="trail" color="success" wrap="truncate">{layout.trail}</Text>
-        {layout.title.map((piece, i) => <Text key={`t${i}`} bold color={piece.lit ? 'text' : 'inverseText'} backgroundColor="success" wrap="truncate">{piece.text}</Text>)}
-        {layout.cap ? <Text key="cap" color="success">▌</Text> : null}
+        <Text key="trail" color={fill} wrap="truncate">{layout.trail}</Text>
+        {layout.title.map((piece, i) => <Text key={`t${i}`} bold color={piece.lit ? fill : ink} backgroundColor={piece.lit ? ink : fill} wrap="truncate">{piece.text}</Text>)}
+        {layout.cap ? <Text key="cap" color={fill}>▌</Text> : null}
         {layout.facts.map((piece, i) => <Text key={`f${i}`} {...tone[piece.tone]} wrap="truncate">{piece.text}</Text>)}
         {layout.lift ? <Text key="lift-gap">{'  '}</Text> : null}
         {layout.lift ? <Button key="god-speed-lift" label={LIFT_LABEL} onPress={() => bandPress(st, $, 'off')} /> : null}

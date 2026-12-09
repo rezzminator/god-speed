@@ -5,7 +5,7 @@ import { OFF, switchOff, switchOn, type GodSpeed } from '../plugins/god-speed/sr
 const T = 10_000_000;
 const ON: GodSpeed = { ...switchOn(OFF, 'prompt', T), requests: 3, due: null };
 const view = (columns: number, extra: Partial<BandView> = {}): BandView => ({ columns, now: T + 12 * 60_000, frame: 0, isWorking: false, motion: true, mode: 'always', ...extra });
-const still = [{ text: ' ⚡ GOD SPEED ', lit: false }];
+const still = [{ text: ' ↯ GOD SPEED ', lit: false }];
 
 describe('band', () => {
   const t = (text: string, tone: Tone): Piece => ({ text, tone });
@@ -16,14 +16,14 @@ describe('band', () => {
     [120, [...on12, ...req3, ...rem], true, true],
     [60, [...on12, ...req3], true, true],
     [40, on12, true, true],
-    [30, [], true, true],
-    [29, [], false, true],
-    [20, [], false, true],
-    [19, [], false, false],
+    [29, [], true, true],
+    [28, [], false, true],
+    [19, [], false, true],
+    [18, [], false, false],
   ])('on at %i columns: facts %j, lift %s', (columns, facts, lift, head) => {
     const out = bandLayout(ON, view(columns));
     expect(out).toEqual({ kind: 'on', trail: head ? '  ░▒▓' : '', title: still, cap: head, facts, lift });
-    if (out?.kind === 'on' && columns >= 20) expect(cells(out.trail + out.title.map((p) => p.text).join('') + '▌' + out.facts.map((p) => p.text).join('')) + (lift ? 10 : 0)).toBeLessThanOrEqual(columns);
+    if (out?.kind === 'on' && columns >= 19) expect(cells(out.trail + out.title.map((p) => p.text).join('') + '▌' + out.facts.map((p) => p.text).join('')) + (lift ? 10 : 0)).toBeLessThanOrEqual(columns);
   });
 
   it('moves the trail only while sweeping, always five cells', () => {
@@ -59,7 +59,7 @@ describe('band', () => {
   });
 
   it('sweeps the title only while a turn runs with motion on', () => {
-    expect(titlePieces(4, true)).toEqual([{ text: ' ', lit: false }, { text: '⚡ G', lit: true }, { text: 'OD SPEED ', lit: false }]);
+    expect(titlePieces(4, true)).toEqual([{ text: ' ', lit: false }, { text: '↯ G', lit: true }, { text: 'OD SPEED ', lit: false }]);
     expect(bandLayout(ON, view(80, { frame: 4, isWorking: true, motion: false }))).toMatchObject({ title: still });
     expect(bandLayout(ON, view(80, { frame: 4, isWorking: false }))).toMatchObject({ title: still });
     expect(titlePieces(0, true)).toEqual(still);

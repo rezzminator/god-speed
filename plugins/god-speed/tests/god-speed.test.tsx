@@ -80,21 +80,26 @@ async function command($: Engine, args: string, kind: 'composer' | 'plugin' | 's
   return $.command.run({ command: 'god-speed', args, origin: (kind === 'plugin' ? { kind, name: 'other' } : { kind }) as never, presentation: { isFullscreen: false, columns: 80 } as never });
 }
 
-async function band($: Engine, columns = 120, isWorking = false): Promise<string[]> {
+/** The band's Text and Button nodes in order: a Text's string and props, a labelled Button's `[label]`. */
+async function bandNodes($: Engine, columns = 120, isWorking = false): Promise<{ text: string; props: Record<string, unknown> }[]> {
   const ui = await $.ui.mount({ ...BAND, props: bandProps(columns, isWorking) as never });
-  const texts: string[] = [];
+  const nodes: { text: string; props: Record<string, unknown> }[] = [];
   // Each Text becomes its string; a labelled button with no children of its own becomes `[label]`.
   const walk = (node: unknown): void => {
     if (typeof node !== 'object' || node === null) return;
-    const el = node as { type?: string; props?: { label?: string }; children?: unknown[] };
+    const el = node as { type?: string; props?: Record<string, unknown> & { label?: string }; children?: unknown[] };
     const children = el.children ?? [];
-    if (el.type === 'Text') texts.push(children.filter((c) => typeof c === 'string').join(''));
-    else if (el.type === 'Button' && children.length === 0) texts.push(`[${el.props?.label ?? ''}]`);
+    if (el.type === 'Text') nodes.push({ text: children.filter((c) => typeof c === 'string').join(''), props: el.props ?? {} });
+    else if (el.type === 'Button' && children.length === 0) nodes.push({ text: `[${el.props?.label ?? ''}]`, props: {} });
     for (const child of children) walk(child);
   };
   walk(await ui.drawn());
   await ui.unmount();
-  return texts;
+  return nodes;
+}
+
+async function band($: Engine, columns = 120, isWorking = false): Promise<string[]> {
+  return (await bandNodes($, columns, isWorking)).map((n) => n.text);
 }
 
 /** Presses one of the band's buttons on a freshly drawn band, as the user's click does. */
@@ -195,7 +200,7 @@ describe('god speed', () => {
     expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"on","since":"${new Date(T0).toISOString()}","by":"prompt","reason":null}\n`);
     await say($, 'and the docs');
     expect(await lastContext(w)).toEqual(['God speed is still on.']);
-    expect(await band($, 120)).toEqual(['  ░▒▓', ' ⚡ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '2 requests', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
+    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '2 requests', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
   });
 
   test('the bridge (Remote Control) user counts too', async ($, on) => {
@@ -246,7 +251,7 @@ describe('god speed', () => {
     const w = world(on);
     await start($);
     await press($, 'god-speed-on');
-    expect(await band($, 60)).toEqual(['  ░▒▓', ' ⚡ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '0 requests', '  ', '[lift]']);
+    expect(await band($, 60)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '0 requests', '  ', '[lift]']);
     await say($, 'go');
     expect(await lastContext(w)).toEqual([FRAMING('from the band above the prompt'), LAW]);
     await press($, 'god-speed-lift');
@@ -337,7 +342,33 @@ describe('god speed', () => {
     await command($, 'on');
     await $.turn.start({ text: 'x', turnId: 't1' });
     await w.clock.advance(150 * 4);
-    expect(await band($, 120, true)).toEqual(['  ░▒▓', ' ', '⚡ G', 'OD SPEED ', '▌', ' ', 'on <1m', ' · ', '0 requests', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
+    expect(await band($, 120, true)).toEqual(['  ░▒▓', ' ', '↯ G', 'OD SPEED ', '▌', ' ', 'on <1m', ' · ', '0 requests', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
+  });
+
+  test('the band is warning gold by default, ink on the title', async ($, on) => {
+    world(on);
+    await start($);
+    await command($, 'on');
+    const nodes = await bandNodes($, 120);
+    const by = (text: string) => nodes.find((n) => n.text === text)!.props;
+    expect(by('  ░▒▓').color).toBe('warning');
+    expect(by(' ↯ GOD SPEED ')).toMatchObject({ bold: true, color: 'inverseText', backgroundColor: 'warning' });
+    expect(by('▌').color).toBe('warning');
+    expect([by('on <1m').color, by('0 requests').color, by('decides every fork, never asks').color]).toEqual(['warning', 'warning', 'warning']);
+  });
+
+  test('a hex colour fills the band with black ink, and the lit piece swaps them', async ($, on) => {
+    const w = world(on, { GOD_SPEED_COLOR: '#FB0' });
+    await start($);
+    await command($, 'on');
+    let nodes = await bandNodes($, 120);
+    expect(nodes.find((n) => n.text === ' ↯ GOD SPEED ')!.props).toMatchObject({ color: '#000000', backgroundColor: '#ffbb00' });
+    expect(nodes.find((n) => n.text === '▌')!.props.color).toBe('#ffbb00');
+    await $.turn.start({ text: 'x', turnId: 't1' });
+    await w.clock.advance(150 * 4);
+    nodes = await bandNodes($, 120, true);
+    expect(nodes.find((n) => n.text === '↯ G')!.props).toMatchObject({ bold: true, color: '#ffbb00', backgroundColor: '#000000' });
+    expect(nodes.find((n) => n.text === 'OD SPEED ')!.props).toMatchObject({ color: '#000000', backgroundColor: '#ffbb00' });
   });
 
   test('band never draws nothing of its own', { options: { band: 'never', motion: false } }, async ($, on) => {

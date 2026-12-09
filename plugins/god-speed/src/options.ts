@@ -1,4 +1,5 @@
 import type { BandMode } from './band';
+import { COLOR_HINT, colorParse, DEFAULT_COLOR } from './color';
 import { DEFAULT_PHRASE, phrasesCompile } from './phrase';
 
 // The plugin's `userConfig`. Every option is also the variable `GOD_SPEED_{OPTION}`: the variable beats the option,
@@ -9,6 +10,7 @@ import { DEFAULT_PHRASE, phrasesCompile } from './phrase';
 export const ENV = {
   phrases: 'GOD_SPEED_PHRASES',
   band: 'GOD_SPEED_BAND',
+  color: 'GOD_SPEED_COLOR',
   motion: 'GOD_SPEED_MOTION',
   statusLine: 'GOD_SPEED_STATUS_LINE',
   stateFile: 'GOD_SPEED_STATE_FILE',
@@ -16,7 +18,7 @@ export const ENV = {
 
 export type EnvValues = Readonly<Partial<Record<(typeof ENV)[keyof typeof ENV], string | undefined>>>;
 
-export type Options = { patterns: RegExp[]; band: BandMode; motion: boolean; statusLine: boolean; stateFile: string; errors: string[] };
+export type Options = { patterns: RegExp[]; band: BandMode; color: string; motion: boolean; statusLine: boolean; stateFile: string; errors: string[] };
 
 export const DEFAULT_STATE_FILE = '~/.local/state/god-speed/state.json';
 
@@ -64,10 +66,19 @@ export function resolveOptions(options: Readonly<Record<string, unknown>>, env: 
   if (word === 'always' || word === 'on' || word === 'never') band = word;
   else if (word !== undefined && word !== '') errors.push(`${bandRaw.label} ${JSON.stringify(bandRaw.raw)} ignored: use always, on or never`);
 
+  const colorRaw = decide(options, env, 'color');
+  let color = DEFAULT_COLOR;
+  if (typeof colorRaw.raw === 'string' && colorRaw.raw.trim() === '') { /* blank is absent */ }
+  else if (colorRaw.raw !== undefined) {
+    const parsed = colorParse(colorRaw.raw);
+    if (parsed === undefined) errors.push(`${colorRaw.label} ${JSON.stringify(colorRaw.raw)} ignored: ${COLOR_HINT}`);
+    else color = parsed;
+  }
+
   const file = decide(options, env, 'stateFile');
   let stateFile = DEFAULT_STATE_FILE;
   if (typeof file.raw === 'string') stateFile = file.raw.trim();
   else if (file.raw !== undefined) errors.push(`${file.label} ${JSON.stringify(file.raw)} ignored: use a path, or empty for no file`);
 
-  return { patterns, band, motion: flag(decide(options, env, 'motion'), true, errors), statusLine: flag(decide(options, env, 'statusLine'), false, errors), stateFile, errors };
+  return { patterns, band, color, motion: flag(decide(options, env, 'motion'), true, errors), statusLine: flag(decide(options, env, 'statusLine'), false, errors), stateFile, errors };
 }

@@ -12,7 +12,7 @@ export type BandOn = { kind: 'on'; trail: string; title: TitlePiece[]; cap: bool
 export type BandOff = { kind: 'off'; indent: number; text: string };
 export type BandView = { columns: number; now: number; frame: number; isWorking: boolean; motion: boolean; mode: BandMode };
 
-export const TITLE = ' ⚡ GOD SPEED ';
+export const TITLE = ' ↯ GOD SPEED ';
 export const LIFT_LABEL = 'lift';
 export const REMINDER = 'decides every fork, never asks';
 export const OFF_TEXT = '○ god speed off';
@@ -28,7 +28,7 @@ export function cells(text: string): number {
   return Array.from(text).reduce((n, ch) => n + (ch === '⚡' ? 2 : 1), 0);
 }
 
-/** The green fade into the pill, and the half-cell cap after it. */
+/** The fade into the pill, and the half-cell cap after it. */
 const TRAIL_STILL = '  ░▒▓';
 const TRAIL_SWEEP = [TRAIL_STILL, ' ░░▒▓', '░ ░▒▓', TRAIL_STILL];
 const CAP_CELLS = 1;
