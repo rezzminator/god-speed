@@ -1,13 +1,15 @@
 import { durationText, requestsText, type GodSpeed } from './switch';
 
-// The band above the prompt, laid out as plain data: one row in both states, never wrapped. On, the title stays and
-// the facts after it drop right to left as the row narrows; the lift button goes only when the title alone is left.
+// The band above the prompt, laid out as plain data: one row in both states, never wrapped. On, the facts drop right
+// to left as the row narrows, then the lift button, then the trail and cap: the title always stays.
 // Off, the hint drops first, then the lift note shortens.
 
 export type BandMode = 'always' | 'on' | 'never';
 export type TitlePiece = { text: string; lit: boolean };
-export type BandOn = { kind: 'on'; title: TitlePiece[]; facts: string; lift: boolean };
-export type BandOff = { kind: 'off'; text: string };
+export type Tone = 'strong' | 'plain' | 'quiet' | 'sep';
+export type Piece = { text: string; tone: Tone };
+export type BandOn = { kind: 'on'; trail: string; title: TitlePiece[]; cap: boolean; facts: Piece[]; lift: boolean };
+export type BandOff = { kind: 'off'; indent: number; text: string };
 export type BandView = { columns: number; now: number; frame: number; isWorking: boolean; motion: boolean; mode: BandMode };
 
 export const TITLE = ' ⚡ GOD SPEED ';
@@ -26,9 +28,20 @@ export function cells(text: string): number {
   return Array.from(text).reduce((n, ch) => n + (ch === '⚡' ? 2 : 1), 0);
 }
 
-const TITLE_CELLS = cells(TITLE);
-/** A space and `[ lift ]`. */
-const LIFT_CELLS = 1 + LIFT_LABEL.length + 4;
+/** The green fade into the pill, and the half-cell cap after it. */
+const TRAIL_STILL = '  ░▒▓';
+const TRAIL_SWEEP = [TRAIL_STILL, ' ░░▒▓', '░ ░▒▓', TRAIL_STILL];
+const CAP_CELLS = 1;
+const HEAD_CELLS = cells(TRAIL_STILL) + cells(TITLE) + CAP_CELLS;
+/** Two spaces and `[ lift ]`. */
+const LIFT_CELLS = 2 + LIFT_LABEL.length + 4;
+/** The off row's left indent, when the width allows it. */
+const OFF_INDENT = 2;
+
+/** The trail at `frame`; always 5 cells. */
+export function trailAt(frame: number, sweeping: boolean): string {
+  return sweeping ? TRAIL_SWEEP[frame % TRAIL_SWEEP.length]! : TRAIL_STILL;
+}
 
 /** The title split around the sweep's lit stretch at `frame`; one unlit piece when still. */
 export function titlePieces(frame: number, sweeping: boolean): TitlePiece[] {
@@ -55,18 +68,29 @@ export function bandLayout(s: GodSpeed, view: BandView): BandOn | BandOff | null
   if (view.mode === 'never' || (view.mode === 'on' && !s.isOn)) return null;
   const width = Math.max(0, view.columns);
   if (s.isOn) {
-    const lift = width >= TITLE_CELLS + LIFT_CELLS;
-    let room = width - TITLE_CELLS - (lift ? LIFT_CELLS : 0), facts = '';
-    for (const fact of [`on ${s.since === null ? '<1m' : durationText(s.since, view.now)}`, requestsText(s.requests), REMINDER]) {
-      const piece = SEP + fact;
-      if (cells(piece) > room) break;
-      facts += piece;
-      room -= cells(piece);
+    const sweeping = view.isWorking && view.motion;
+    const title = titlePieces(view.frame, sweeping);
+    if (width < HEAD_CELLS) return { kind: 'on', trail: '', title, cap: false, facts: [], lift: false };
+    const lift = width >= HEAD_CELLS + LIFT_CELLS;
+    let room = lift ? width - HEAD_CELLS - LIFT_CELLS : 0;
+    const facts: Piece[] = [];
+    const wanted: Piece[] = [
+      { text: `on ${s.since === null ? '<1m' : durationText(s.since, view.now)}`, tone: 'strong' },
+      { text: requestsText(s.requests), tone: 'plain' },
+      { text: REMINDER, tone: 'quiet' },
+    ];
+    for (const fact of wanted) {
+      const sep = facts.length === 0 ? ' ' : SEP;
+      if (cells(sep + fact.text) > room) break;
+      facts.push({ text: sep, tone: 'sep' }, fact);
+      room -= cells(sep + fact.text);
     }
-    return { kind: 'on', title: titlePieces(view.frame, view.isWorking && view.motion), facts, lift };
+    return { kind: 'on', trail: trailAt(view.frame, sweeping), title, cap: true, facts, lift };
   }
   const note = liftNote(s, view.now);
   const base = note === undefined ? OFF_TEXT : OFF_TEXT + SEP + note;
-  if (cells(base + SEP + OFF_HINT) <= width) return { kind: 'off', text: base + SEP + OFF_HINT };
-  return { kind: 'off', text: cells(base) <= width ? base : Array.from(base).slice(0, Math.max(0, width - 1)).join('') + '…' };
+  const indent = width >= cells(OFF_TEXT) + OFF_INDENT ? OFF_INDENT : 0;
+  const room = width - indent;
+  if (cells(base + SEP + OFF_HINT) <= room) return { kind: 'off', indent, text: base + SEP + OFF_HINT };
+  return { kind: 'off', indent, text: cells(base) <= room ? base : Array.from(base).slice(0, Math.max(0, room - 1)).join('') + '…' };
 }

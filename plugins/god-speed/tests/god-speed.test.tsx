@@ -195,7 +195,7 @@ describe('god speed', () => {
     expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"on","since":"${new Date(T0).toISOString()}","by":"prompt","reason":null}\n`);
     await say($, 'and the docs');
     expect(await lastContext(w)).toEqual(['God speed is still on.']);
-    expect(await band($, 120)).toEqual([' ⚡ GOD SPEED ', ' · on <1m · 2 requests · decides every fork, never asks', ' ', '[lift]']);
+    expect(await band($, 120)).toEqual(['  ░▒▓', ' ⚡ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '2 requests', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
   });
 
   test('the bridge (Remote Control) user counts too', async ($, on) => {
@@ -246,7 +246,7 @@ describe('god speed', () => {
     const w = world(on);
     await start($);
     await press($, 'god-speed-on');
-    expect(await band($, 60)).toEqual([' ⚡ GOD SPEED ', ' · on <1m · 0 requests', ' ', '[lift]']);
+    expect(await band($, 60)).toEqual(['  ░▒▓', ' ⚡ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '0 requests', '  ', '[lift]']);
     await say($, 'go');
     expect(await lastContext(w)).toEqual([FRAMING('from the band above the prompt'), LAW]);
     await press($, 'god-speed-lift');
@@ -337,7 +337,7 @@ describe('god speed', () => {
     await command($, 'on');
     await $.turn.start({ text: 'x', turnId: 't1' });
     await w.clock.advance(150 * 4);
-    expect(await band($, 120, true)).toEqual([' ', '⚡ G', 'OD SPEED ', ' · on <1m · 0 requests · decides every fork, never asks', ' ', '[lift]']);
+    expect(await band($, 120, true)).toEqual(['  ░▒▓', ' ', '⚡ G', 'OD SPEED ', '▌', ' ', 'on <1m', ' · ', '0 requests', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
   });
 
   test('band never draws nothing of its own', { options: { band: 'never', motion: false } }, async ($, on) => {

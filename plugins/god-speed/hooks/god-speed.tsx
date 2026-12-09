@@ -354,18 +354,24 @@ export const register: Register = (on, config) => {
     const layout = bandLayout(s, { columns: e.props.bodyColumns, now: await $.clock.now(), frame: await read($, FRAME), isWorking: e.props.isWorking, motion: st.options.motion, mode: st.options.band });
     if (layout === null) return next(e);
     const { Box, Button, Text } = $.ui.resolve(e);
+    const gap = e.props.maxRows >= 2 ? 1 : 0;
     if (layout.kind === 'off') {
       return (
-        <Button key="god-speed-on" plain onPress={() => bandPress(st, $, 'on')}>
-          <Text dimColor wrap="truncate">{layout.text}</Text>
-        </Button>
+        <Box marginTop={gap} paddingLeft={layout.indent}>
+          <Button key="god-speed-on" plain onPress={() => bandPress(st, $, 'on')}>
+            <Text dimColor wrap="truncate">{layout.text}</Text>
+          </Button>
+        </Box>
       );
     }
+    const tone = { strong: { bold: true, color: 'success' }, plain: { color: 'success' }, quiet: { color: 'success', dimColor: true, italic: true }, sep: { dimColor: true } } as const;
     return (
-      <Box flexDirection="row">
+      <Box flexDirection="row" marginTop={gap}>
+        <Text key="trail" color="success" wrap="truncate">{layout.trail}</Text>
         {layout.title.map((piece, i) => <Text key={`t${i}`} bold color={piece.lit ? 'text' : 'inverseText'} backgroundColor="success" wrap="truncate">{piece.text}</Text>)}
-        <Text color="success" wrap="truncate">{layout.facts}</Text>
-        {layout.lift ? <Text> </Text> : null}
+        {layout.cap ? <Text key="cap" color="success">▌</Text> : null}
+        {layout.facts.map((piece, i) => <Text key={`f${i}`} {...tone[piece.tone]} wrap="truncate">{piece.text}</Text>)}
+        {layout.lift ? <Text key="lift-gap">{'  '}</Text> : null}
         {layout.lift ? <Button key="god-speed-lift" label={LIFT_LABEL} onPress={() => bandPress(st, $, 'off')} /> : null}
       </Box>
     );

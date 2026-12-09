@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandLayout, cells, titlePieces, type BandView } from '../plugins/god-speed/src/band';
+import { bandLayout, cells, REMINDER, titlePieces, trailAt, type BandView, type Piece, type Tone } from '../plugins/god-speed/src/band';
 import { OFF, switchOff, switchOn, type GodSpeed } from '../plugins/god-speed/src/switch';
 
 const T = 10_000_000;
@@ -8,35 +8,48 @@ const view = (columns: number, extra: Partial<BandView> = {}): BandView => ({ co
 const still = [{ text: ' ⚡ GOD SPEED ', lit: false }];
 
 describe('band', () => {
+  const t = (text: string, tone: Tone): Piece => ({ text, tone });
+  const on12 = [t(' ', 'sep'), t('on 12m', 'strong')];
+  const req3 = [t(' · ', 'sep'), t('3 requests', 'plain')];
+  const rem = [t(' · ', 'sep'), t(REMINDER, 'quiet')];
   it.each([
-    [120, ' · on 12m · 3 requests · decides every fork, never asks', true],
-    [60, ' · on 12m · 3 requests', true],
-    [40, ' · on 12m', true],
-    [23, '', true],
-    [22, '', false],
-    [10, '', false],
-  ])('on at %i columns: facts %j, lift %s', (columns, facts, lift) => {
+    [120, [...on12, ...req3, ...rem], true, true],
+    [60, [...on12, ...req3], true, true],
+    [40, on12, true, true],
+    [30, [], true, true],
+    [29, [], false, true],
+    [20, [], false, true],
+    [19, [], false, false],
+  ])('on at %i columns: facts %j, lift %s', (columns, facts, lift, head) => {
     const out = bandLayout(ON, view(columns));
-    expect(out).toEqual({ kind: 'on', title: still, facts, lift });
-    if (out?.kind === 'on' && columns >= 23) expect(cells(out.title.map((p) => p.text).join('') + facts) + (lift ? 9 : 0)).toBeLessThanOrEqual(columns);
+    expect(out).toEqual({ kind: 'on', trail: head ? '  ░▒▓' : '', title: still, cap: head, facts, lift });
+    if (out?.kind === 'on' && columns >= 20) expect(cells(out.trail + out.title.map((p) => p.text).join('') + '▌' + out.facts.map((p) => p.text).join('')) + (lift ? 10 : 0)).toBeLessThanOrEqual(columns);
+  });
+
+  it('moves the trail only while sweeping, always five cells', () => {
+    expect([0, 1, 2, 3, 4].map((f) => trailAt(f, true))).toEqual(['  ░▒▓', ' ░░▒▓', '░ ░▒▓', '  ░▒▓', '  ░▒▓']);
+    expect([0, 1, 2].map((f) => trailAt(f, false))).toEqual(['  ░▒▓', '  ░▒▓', '  ░▒▓']);
+    expect(bandLayout(ON, view(80, { frame: 1, isWorking: true }))).toMatchObject({ trail: ' ░░▒▓' });
+    expect(bandLayout(ON, view(80, { frame: 1, isWorking: true, motion: false }))).toMatchObject({ trail: '  ░▒▓' });
   });
 
   const lifted = switchOff(ON, 'model', T, 'user said stop');
   it.each([
-    [OFF, 120, '○ god speed off · type god speed or /god-speed on'],
-    [OFF, 60, '○ god speed off · type god speed or /god-speed on'],
-    [OFF, 10, '○ god spe…'],
-    [lifted, 120, '○ god speed off · lifted by the model 2m ago: user said stop · type god speed or /god-speed on'],
-    [lifted, 60, '○ god speed off · lifted by the model 2m ago: user said stop'],
-    [lifted, 40, '○ god speed off · lifted by the model 2…'],
-    [switchOff(ON, 'band', T + 2 * 60_000 - 1), 80, '○ god speed off · lifted by you just now · type god speed or /god-speed on'],
-  ])('off %#: %j', (s, columns, text) => {
-    expect(bandLayout(s, view(columns, { now: T + 2 * 60_000 }))).toEqual({ kind: 'off', text });
+    [OFF, 120, '○ god speed off · type god speed or /god-speed on', 2],
+    [OFF, 60, '○ god speed off · type god speed or /god-speed on', 2],
+    [OFF, 10, '○ god spe…', 0],
+    [lifted, 120, '○ god speed off · lifted by the model 2m ago: user said stop · type god speed or /god-speed on', 2],
+    [lifted, 62, '○ god speed off · lifted by the model 2m ago: user said stop', 2],
+    [lifted, 61, '○ god speed off · lifted by the model 2m ago: user said st…', 2],
+    [lifted, 40, '○ god speed off · lifted by the model…', 2],
+    [switchOff(ON, 'band', T + 2 * 60_000 - 1), 80, '○ god speed off · lifted by you just now · type god speed or /god-speed on', 2],
+  ])('off %#: %j', (s, columns, text, indent) => {
+    expect(bandLayout(s, view(columns, { now: T + 2 * 60_000 }))).toEqual({ kind: 'off', indent, text });
   });
 
   it('names the lift for ten minutes, not longer', () => {
-    expect(bandLayout(lifted, view(120, { now: T + 10 * 60_000 - 1 }))).toEqual({ kind: 'off', text: '○ god speed off · lifted by the model 9m ago: user said stop · type god speed or /god-speed on' });
-    expect(bandLayout(lifted, view(120, { now: T + 10 * 60_000 }))).toEqual({ kind: 'off', text: '○ god speed off · type god speed or /god-speed on' });
+    expect(bandLayout(lifted, view(120, { now: T + 10 * 60_000 - 1 }))).toEqual({ kind: 'off', indent: 2, text: '○ god speed off · lifted by the model 9m ago: user said stop · type god speed or /god-speed on' });
+    expect(bandLayout(lifted, view(120, { now: T + 10 * 60_000 }))).toEqual({ kind: 'off', indent: 2, text: '○ god speed off · type god speed or /god-speed on' });
   });
 
   it.each([
