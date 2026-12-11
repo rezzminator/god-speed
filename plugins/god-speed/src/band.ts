@@ -1,3 +1,4 @@
+import { stickyCountText } from './sticky';
 import { durationText, requestsText, type GodSpeed } from './switch';
 
 // The band above the prompt, laid out as plain data: one row in both states, never wrapped. On, the facts drop right
@@ -10,7 +11,8 @@ export type Tone = 'strong' | 'plain' | 'quiet' | 'sep';
 export type Piece = { text: string; tone: Tone };
 export type BandOn = { kind: 'on'; trail: string; title: TitlePiece[]; cap: boolean; facts: Piece[]; lift: boolean };
 export type BandOff = { kind: 'off'; indent: number; text: string };
-export type BandView = { columns: number; now: number; frame: number; isWorking: boolean; motion: boolean; mode: BandMode };
+/** `sticky`: the items on the sticky, a fact while on and non-empty. */
+export type BandView = { columns: number; now: number; frame: number; isWorking: boolean; motion: boolean; mode: BandMode; sticky: number };
 
 export const TITLE = ' ↯ GOD SPEED ';
 export const LIFT_LABEL = 'lift';
@@ -76,6 +78,7 @@ export function bandLayout(s: GodSpeed, view: BandView): BandOn | BandOff | null
     const facts: Piece[] = [];
     const wanted: Piece[] = [
       { text: `on ${s.since === null ? '<1m' : durationText(s.since, view.now)}`, tone: 'strong' },
+      ...(view.sticky > 0 ? [{ text: stickyCountText(view.sticky), tone: 'strong' as const }] : []),
       { text: requestsText(s.requests), tone: 'plain' },
       { text: REMINDER, tone: 'quiet' },
     ];

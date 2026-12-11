@@ -21,11 +21,30 @@ export type GodSpeed = {
   restate: boolean;
 };
 
+export type GodSpeedStickyKind = 'question' | 'thread';
+
+/** One item the model pinned for the user: a question it would have asked, or an open thread only the user can close. */
+export type GodSpeedStickyItem = {
+  /** Increasing per chat, shown S1, S2…; never reused after a removal. */
+  id: number;
+  kind: GodSpeedStickyKind;
+  text: string;
+  /** For a question: what the model went with meanwhile and how to flip it. */
+  ruling?: string;
+  /** Milliseconds since the epoch it was pinned. */
+  at: number;
+};
+
+/** The sticky for one chat: its open items, oldest first, and the id the next one takes. */
+export type GodSpeedSticky = { next: number; items: GodSpeedStickyItem[] };
+
 declare module 'claude-code' {
   interface PluginState {
     'god-speed': {
       /** The switch, kept with the transcript: resume and compaction bring it back, a new session and /clear start off. */
       switch: GodSpeed;
+      /** The sticky, kept with the transcript like the switch: resume and compaction bring it back, a new session and /clear start empty. */
+      sticky: GodSpeedSticky;
       /** The band's sweep frame; never kept. */
       frame: number;
     };

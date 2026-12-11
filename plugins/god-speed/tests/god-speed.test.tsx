@@ -5,6 +5,10 @@ import { describe, expect, mock, test, type Engine } from 'claude-code/testing';
 
 const T0 = 1_800_000_000_000;
 const TOOL = 'mcp__god-speed__god_speed_off';
+const ADD = 'mcp__god-speed__god_speed_sticky_add';
+const REMOVE = 'mcp__god-speed__god_speed_sticky_remove';
+const PANE = { plugin: 'god-speed', component: 'Pane', requestId: 'sticky', surface: 'terminal', props: { title: 'Sticky', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} } } as const;
+const PINNED_HEAD = 'Still on the sticky, waiting on the user; take each off with god_speed_sticky_remove once the user answers it:';
 /** The law's first line over 80 characters is what the context is searched for. */
 const NEEDLE = 'Decide every fork yourself and carry the work to done; report what you decided and why, once, at the end.';
 const LAW_FILE = `---\nname: god-speed\ndescription: test law\n---\n\n# The law\n\n${NEEDLE}\n`;
@@ -49,6 +53,12 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   const screen: string[] = [];
   const registered: string[] = [];
   const invalidated: string[] = [];
+  // The panes up, and each open and close in order.
+  const panes = new Set<string>();
+  const paneLog: string[] = [];
+  on('ui.panes', async () => ({ value: [...panes].map((id) => ({ id, title: 'Sticky', isShown: true, isFocused: false, isPlaced: true })) }) as never);
+  on('ui.open', async (_$, e) => { panes.add(e.id); paneLog.push(`open ${e.id} ${e.title ?? ''}`); return { value: { isPlaced: true } } as never; });
+  on('ui.close', async (_$, e) => { panes.delete(e.id); paneLog.push(`close ${e.id}`); return { value: undefined } as never; });
   on('ui.invalidate', async (_$, e) => { invalidated.push(e.event); return { value: undefined } as never; });
   on('ui.log', async (_$, e) => { if (e.to !== 'debug') screen.push(e.text); return { value: undefined } as never; });
   on('tool.register', async (_$, e) => { tools.push(e.name); return { value: { tool: `mcp__god-speed__${e.name}` } } as never; });
@@ -69,7 +79,7 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   on('classic.SessionStart', async () => ({}));
   on('turn.start', async (_$, e) => ({ turnId: e.turnId }));
   on('turn.complete', async () => ({ text: '' }));
-  return { clock, files, reads, toasts, statuses, tools, prompts, screen, registered, rows, invalidated, api, looks: () => looks };
+  return { clock, files, reads, toasts, statuses, tools, prompts, screen, registered, rows, invalidated, api, looks: () => looks, panes, paneLog };
 }
 
 type World = ReturnType<typeof world>;
@@ -89,6 +99,13 @@ async function command($: Engine, args: string, kind: 'composer' | 'plugin' | 's
 /** The band's Text and Button nodes in order: a Text's string and props, a labelled Button's `[label]`. */
 async function bandNodes($: Engine, columns = 120, isWorking = false): Promise<{ text: string; props: Record<string, unknown> }[]> {
   const ui = await $.ui.mount({ ...BAND, props: bandProps(columns, isWorking) as never });
+  const nodes = nodesOf(await ui.drawn());
+  await ui.unmount();
+  return nodes;
+}
+
+/** A drawn tree's Text and Button nodes in order: a Text's string and props, a labelled Button's `[label]`. */
+function nodesOf(tree: unknown): { text: string; props: Record<string, unknown> }[] {
   const nodes: { text: string; props: Record<string, unknown> }[] = [];
   // Each Text becomes its string; a labelled button with no children of its own becomes `[label]`.
   const walk = (node: unknown): void => {
@@ -99,9 +116,21 @@ async function bandNodes($: Engine, columns = 120, isWorking = false): Promise<{
     else if (el.type === 'Button' && children.length === 0) nodes.push({ text: `[${el.props?.label ?? ''}]`, props: {} });
     for (const child of children) walk(child);
   };
-  walk(await ui.drawn());
-  await ui.unmount();
+  walk(tree);
   return nodes;
+}
+
+/** The Sticky pane's Text nodes, a dimmed one marked `(dim)`. */
+async function pane($: Engine): Promise<string[]> {
+  const ui = await $.ui.mount(PANE as never);
+  const nodes = nodesOf(await ui.drawn());
+  await ui.unmount();
+  return nodes.map((n) => (n.props.dimColor === true ? `${n.text} (dim)` : n.text));
+}
+
+async function offered($: Engine, tool: string, agentId?: string): Promise<boolean> {
+  const out = await $.tool.offer({ tool, provider: { kind: 'plugin', name: 'god-speed' } as never, for: 'list', ...(agentId === undefined ? {} : { agentId }) });
+  return out.isOffered;
 }
 
 async function band($: Engine, columns = 120, isWorking = false): Promise<string[]> {
@@ -135,7 +164,7 @@ describe('god speed', () => {
     expect(await band($)).toEqual([]);
     expect(w.statuses).toEqual([]);
     expect(w.files.get(STATE_FILE)).toBe('{"version":1,"state":"off","since":null,"by":null,"reason":null}\n');
-    expect(w.tools).toEqual(['god_speed_off']);
+    expect(w.tools).toEqual(['god_speed_off', 'god_speed_sticky_add', 'god_speed_sticky_remove']);
     await start($);
     expect(w.registered).toEqual(['god-speed', 'god-speed']);
     expect(w.invalidated).toEqual([]);
@@ -434,5 +463,84 @@ describe('god speed', () => {
     await start($);
     await command($, 'on');
     expect(await band($)).toEqual([]);
+  });
+  test('the sticky pins items into a pane it opens unasked, and closes it once the last is taken off', async ($, on) => {
+    const w = world(on);
+    await start($);
+    expect(w.paneLog).toEqual([]);
+    await say($, 'god speed');
+    expect(await $.tool.run({ tool: ADD, kind: 'question', text: 'Keep the old route?', ruling: 'kept it behind a flag' } as never)).toEqual({ result: 'Pinned S1; 1 on the sticky.', text: 'Pinned S1; 1 on the sticky.', content: [{ type: 'text', text: 'Pinned S1; 1 on the sticky.' }] });
+    expect(w.paneLog).toEqual(['open sticky Sticky']);
+    expect((await $.tool.run({ tool: ADD, kind: 'thread', text: 'The signing key is missing.' } as never)).result).toBe('Pinned S2; 2 on the sticky.');
+    expect(w.paneLog).toEqual(['open sticky Sticky']);
+    expect(await pane($)).toEqual(['S1 · question', 'Keep the old route?', 'kept it behind a flag (dim)', 'S2 · thread', 'The signing key is missing.']);
+    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '2 on the sticky', ' · ', '1 request', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
+    expect(await $.tool.run({ tool: REMOVE, id: 7, outcome: 'x' } as never)).toEqual({ deny: 'S7 is not on the sticky; open: S1, S2.' });
+    expect((await $.tool.run({ tool: REMOVE, id: 1, outcome: 'user said drop it: removed the route' } as never)).result).toBe('Took S1 off; 1 on the sticky.');
+    expect(await pane($)).toEqual(['S2 · thread', 'The signing key is missing.']);
+    expect((await $.tool.run({ tool: REMOVE, id: 2, outcome: 'user sent the key' } as never)).result).toBe('Took S2 off; the sticky is empty.');
+    expect(w.paneLog).toEqual(['open sticky Sticky', 'close sticky']);
+    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '1 request', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
+    expect((await $.tool.run({ tool: ADD, kind: 'question', text: 'Again?' } as never)).result).toBe('Pinned S3; 1 on the sticky.');
+  });
+
+  test('the sticky tools: offered while on or while items wait, never to a sub-agent, which is refused', async ($, on) => {
+    world(on);
+    await start($);
+    expect([await offered($, ADD), await offered($, REMOVE)]).toEqual([false, false]);
+    expect(await $.tool.run({ tool: ADD, kind: 'question', text: 'x' } as never)).toEqual({ deny: 'God speed is off: ask the user in your reply instead of pinning it.' });
+    await command($, 'on');
+    expect([await offered($, ADD), await offered($, REMOVE)]).toEqual([true, true]);
+    expect([await offered($, ADD, 'a1'), await offered($, REMOVE, 'a1')]).toEqual([false, false]);
+    const refusal = { deny: 'Only the main chat keeps the sticky; return the question to your parent instead.' };
+    expect(await $.tool.run({ tool: ADD, kind: 'question', text: 'x', agentId: 'a1' } as never)).toEqual(refusal);
+    await $.tool.run({ tool: ADD, kind: 'question', text: 'Which port?' } as never);
+    expect(await $.tool.run({ tool: REMOVE, id: 1, outcome: 'x', agentId: 'a1' } as never)).toEqual(refusal);
+    await $.tool.run({ tool: TOOL, reason: 'user said stop' } as never);
+    expect([await offered($, ADD), await offered($, REMOVE)]).toEqual([true, true]);
+    expect(await band($, 120)).toEqual([]);
+    expect((await $.tool.run({ tool: REMOVE, id: 1, outcome: 'user said 8080' } as never)).result).toBe('Took S1 off; the sticky is empty.');
+    expect([await offered($, ADD), await offered($, REMOVE)]).toEqual([false, false]);
+  });
+
+  test('a start with items on the sticky reopens its pane; an empty one opens nothing', async ($, on) => {
+    const w = world(on);
+    await start($);
+    await say($, 'god speed');
+    await $.tool.run({ tool: ADD, kind: 'thread', text: 'Deploy waits on the user.' } as never);
+    w.panes.clear();
+    await start($);
+    expect(w.paneLog).toEqual(['open sticky Sticky', 'open sticky Sticky']);
+    await start($);
+    expect(w.paneLog).toEqual(['open sticky Sticky', 'open sticky Sticky']);
+  });
+
+  test('a main-chat resume reopens the pane while items wait; a start on an empty sticky closes the pane /clear left up', async ($, on) => {
+    const w = world(on);
+    await start($);
+    await say($, 'god speed');
+    await $.tool.run({ tool: ADD, kind: 'thread', text: 'Deploy waits on the user.' } as never);
+    w.panes.clear();
+    await $.classic.SessionStart({ source: 'compact', agent_id: 'a1' });
+    expect(w.paneLog).toEqual(['open sticky Sticky']);
+    await $.classic.SessionStart({ source: 'resume' });
+    expect(w.paneLog).toEqual(['open sticky Sticky', 'open sticky Sticky']);
+    await $.tool.run({ tool: REMOVE, id: 1, outcome: 'user deployed' } as never);
+    w.panes.add('sticky');
+    await $.classic.SessionStart({ source: 'clear' });
+    expect(w.paneLog).toEqual(['open sticky Sticky', 'open sticky Sticky', 'close sticky', 'close sticky']);
+  });
+
+  test('after a main-chat compaction the owed line lists what is still on the sticky', async ($, on) => {
+    const w = world(on);
+    await start($);
+    await say($, 'god speed');
+    await $.tool.run({ tool: ADD, kind: 'question', text: 'Keep the old route?', ruling: 'kept it behind a flag' } as never);
+    expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual({ result: 'output: god speed' });
+    w.api.answer = [...SUMMARY, { role: 'user', content: [{ type: 'text', text: LAW }] }];
+    await $.classic.SessionStart({ source: 'compact' });
+    expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual({ result: 'output: god speed', context: ['God speed is still on: its law, given earlier in this chat, still binds.', `${PINNED_HEAD}\n- S1 · question: Keep the old route? (meanwhile: kept it behind a flag)`] });
+    await say($, 'next');
+    expect(await lastContext(w)).toBeUndefined();
   });
 });

@@ -1,6 +1,6 @@
 ---
 name: god-speed
-version: '0.5.0'
+version: '0.6.0'
 repo: 'https://github.com/rezzminator/god-speed'
 description: 'Full autonomy, never stops to ask — load whenever the user''s prompt says "god speed" (or "godspeed", "god-speed"), usually as its sign-off. Not for a prompt only quoting or asking about the phrase → answer it normally.'
 ---
@@ -32,6 +32,7 @@ Where the user's words, the project's rules or the code already answer a fork, f
 ## 3. Run unattended
 
 - Never stop to ask: no question to the user, by tool or in text, no check-in, interim status, approval request or "shall I continue?". A question you would ask is a fork to decide; one whose recommended option the request's words already give was never a fork. A question sent beside running work blocks all the same: the user is away.
+- A question you would ask, and an open thread only the user can close, is decided, pinned to the sticky with your ruling (`god_speed_sticky_add`), and the work goes on; once the user answers one, apply the answer and take it off (`god_speed_sticky_remove`). Without the sticky tools, it waits for the report.
 - A STOP, "ask the user" or "the user decides" in a command, skill or runbook written for an attended run is a fork: when the request's words answer it or authorize its fix, take that and rerun the step; only a stop needing what the request does not authorize is a blocker.
   - ✗ A release gate refused a plugin the user had excluded, and the agent asked: "You excluded X. How should the release pin X?"
   - ✓ Pinned X at its last release, as the exclusion implies; the ruling leads the report.
@@ -51,7 +52,7 @@ Where the user's words, the project's rules or the code already answer a fork, f
 One message, at the end:
 
 1. What was done, and how you verified it.
-2. Rulings to review first: every load-bearing fork you decided, with how to flip it.
+2. Rulings to review first: every load-bearing fork you decided, with how to flip it, and every item still on the sticky, which stays pinned until the user answers it.
 3. Every other decision you took, each with its one-line reason, so any of them can be overturned.
 4. What is left: each action skipped because the request did not ask for it, and any blocker, with why and what it needs from the user.
 

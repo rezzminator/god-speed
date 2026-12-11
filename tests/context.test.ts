@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { lawBody, lawNeedle, messagesHoldText, promptContext, skillNamesGodSpeed, skillRefusal } from '../plugins/god-speed/src/context';
 import { DEFAULT_PHRASE, phrasesCompile } from '../plugins/god-speed/src/phrase';
+import { STICKY_EMPTY, stickyLines, type GodSpeedSticky } from '../plugins/god-speed/src/sticky';
 import { OFF, switchCompacted, switchOff, switchOn, type GodSpeed } from '../plugins/god-speed/src/switch';
 
 const patterns = phrasesCompile([DEFAULT_PHRASE]).patterns;
@@ -67,6 +68,19 @@ describe('context', () => {
     const first = say(compacted, 'go', 2, lawFound);
     expect(first.context).toEqual(lines);
     expect(say(first.next, 'go', 3).context).toEqual([]);
+  });
+
+  const PINNED: GodSpeedSticky = { next: 2, items: [{ id: 1, kind: 'question', text: 'Keep the old route?', ruling: 'kept behind a flag', at: 1 }] };
+  const PINNED_LINE = 'Still on the sticky, waiting on the user; take each off with god_speed_sticky_remove once the user answers it:\n- S1 · question: Keep the old route? (meanwhile: kept behind a flag)';
+  it.each([
+    ['on, law gone', switchCompacted(say(OFF, 'god speed', 1).next), false, PINNED, [`God speed is on: the user turned it on earlier in this chat. Its law follows and binds every request until god speed is lifted; do not load the god-speed skill.`, LAW, PINNED_LINE]],
+    ['on, law still there', switchCompacted(say(OFF, 'god speed', 1).next), true, PINNED, ['God speed is still on: its law, given earlier in this chat, still binds.', PINNED_LINE]],
+    ['off after a model lift', switchCompacted(switchOff(say(OFF, 'god speed', 1).next, 'model', 2, 'asked')), false, PINNED, ['God speed is off. Ask the user at forks.', PINNED_LINE]],
+    ['on, an empty sticky', switchCompacted(say(OFF, 'god speed', 1).next), true, STICKY_EMPTY, ['God speed is still on: its law, given earlier in this chat, still binds.']],
+    ['no compaction', say(OFF, 'god speed', 1).next, true, PINNED, []],
+  ] as const)('the restate after a compaction lists the sticky: %s', (_name, s, lawFound, sticky, lines) => {
+    expect(stickyLines(PINNED)).toEqual([PINNED_LINE]);
+    expect(promptContext(s, { text: 'go', isUser: true, now: 3 }, patterns, LAW, lawFound, sticky).context).toEqual(lines);
   });
 
   it('a compaction while off after god speed ran restates the off line once', () => {

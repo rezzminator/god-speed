@@ -8,24 +8,36 @@ import { resolveOptions, type Options } from '../src/options';
 import { skillListingWithout } from '../src/skill-listing';
 import { levelRow, onScreen, pluginLogDir, PluginLogQueue, type FlushResult, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
 import { stateFileLine, stateFilePath } from '../src/state-file';
+import { STICKY_EMPTY, stickyAdd, stickyHeading, stickyOffered, stickyRead, stickyRemove, type GodSpeedSticky } from '../src/sticky';
 import { commandRun, OFF, statusEntry, switchCompacted, switchOff, switchOn, switchRead, toastText, toolLift, type GodSpeed } from '../src/switch';
 import { VERSION } from '../src/version';
 
 // Thin adapter: every decision lives in src/. The switch is one $.state value kept with the transcript, so a resume
 // and a compaction bring it back and a new session or /clear starts off. Only the user's typed prompt, the user's
-// /god-speed and the user's press on the band turn it on; the model's one tool turns it off.
+// /god-speed and the user's press on the band turn it on; the model's god_speed_off turns it off. The sticky is a
+// second $.state value kept the same way: the model's two sticky tools pin and unpin items, drawn in the Sticky pane.
 
 const TOOL = 'god_speed_off';
 const TOOL_LISTED = 'mcp__god-speed__god_speed_off';
+const STICKY_ADD = 'god_speed_sticky_add';
+const STICKY_REMOVE = 'god_speed_sticky_remove';
+const STICKY_ADD_LISTED = 'mcp__god-speed__god_speed_sticky_add';
+const STICKY_REMOVE_LISTED = 'mcp__god-speed__god_speed_sticky_remove';
+const PANE = 'sticky';
+const PANE_TITLE = 'Sticky';
 const COMMAND = COMMAND_SPEC.name;
 /** The sweep's frame interval while a turn runs under god speed, and the band's refresh otherwise (its minutes). */
 const FAST_MS = 150;
 const SLOW_MS = 30_000;
 
 const SWITCH = atom({ plugin: 'god-speed', key: 'switch' } as const, OFF);
+const STICKY = atom({ plugin: 'god-speed', key: 'sticky' } as const, STICKY_EMPTY);
 const FRAME = atom({ plugin: 'god-speed', key: 'frame' } as const, 0);
 
 const TOOL_DESCRIPTION = 'Call when the user lifts god speed in words ("stop god speed", "ask me from now on"), or when the prompt that turned it on only quoted or asked about the phrase. Not for a finished request (god speed covers every later request) nor a blocker (report it and stay on); it never turns god speed on. Main chat only: a sub-agent is refused. Example: {"reason": "user said: stop god speed, ask me from now on"}. Answers one line: god speed is off, ask at forks again; when already off it says so and changes nothing; a refusal comes back as an error.';
+
+const STICKY_ADD_DESCRIPTION = 'Under god speed, pin to the sticky (a pane the user reads at the chat\'s right) a question you would have asked the user, or an open thread only the user can close; decide it meanwhile, put that ruling in `ruling`, and keep working. Not for a fork the request or project already answers, nor a status note. Main chat only. Example: {"kind": "question", "text": "Keep the old /export route beside the new one?", "ruling": "kept it behind export.legacy; delete that key to drop it"}. Answers one line with the item\'s number and the count, e.g. "Pinned S3; 3 on the sticky."; a refusal comes back as an error.';
+const STICKY_REMOVE_DESCRIPTION = 'Take an item off the sticky once the user answered it (after applying the answer) or the thread closed. Main chat only. Example: {"id": 3, "outcome": "user wants the old route gone: deleted export.legacy"}. Answers one line with the count left; an id not on the sticky is an error naming the open ids.';
 
 type Log = { queue: PluginLogQueue; session?: string };
 type State = {
@@ -194,6 +206,41 @@ async function change<T extends { next: GodSpeed }>(st: State, $: EngineInterfac
   }
 }
 
+/**
+ * Applies one step to the stored sticky, as `change` does for the switch, then opens or closes the pane. A second
+ * function, not a parameter of `change`: the host keeps only a value written with a literal key.
+ */
+async function stickyChange<T extends { next: GodSpeedSticky }>(st: State, $: EngineInterface, step: (s: GodSpeedSticky) => T): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    const stored = await $.state.get({ plugin: 'god-speed', key: 'sticky' });
+    const before = stickyRead(stored.value);
+    const out = step(before);
+    if (out.next === before) return out;
+    const written = await $.state.set({ plugin: 'god-speed', key: 'sticky' }, out.next, { ifVersion: stored.version, lasts: 'transcript' });
+    if (written.isSet) {
+      await stickyPaneSync(st, $, out.next, 'stickyChange');
+      return out;
+    }
+    if (attempt >= 4) throw new Error('the sticky kept changing under five writes in a row');
+  }
+}
+
+/** The pane is up while the sticky holds items: opened unasked when one lands, closed when it empties. Never throws. */
+async function stickyPaneSync(st: State, $: EngineInterface, sticky: GodSpeedSticky, where: string): Promise<void> {
+  try {
+    const isUp = (await $.ui.panes()).some((pane) => pane.id === PANE);
+    if (sticky.items.length > 0 && !isUp) await $.ui.open({ id: PANE, title: PANE_TITLE });
+    if (sticky.items.length === 0 && isUp) await $.ui.close({ id: PANE });
+  } catch (error) {
+    fault(st, $, 'warning', 'sticky-pane-failed', where, error, `god-speed: opening or closing the sticky pane failed: ${message(error)}`);
+  }
+}
+
+/** Whether the sticky tools are offered: god speed on, or items still pinned. */
+async function stickyIsOffered($: EngineInterface): Promise<boolean> {
+  return stickyOffered(switchRead(await read($, SWITCH)).isOn, stickyRead(await read($, STICKY)));
+}
+
 /** A press on the band: only the person presses, so it may turn god speed on as well as off. */
 async function bandPress(st: State, $: EngineInterface, to: 'on' | 'off'): Promise<void> {
   try {
@@ -253,7 +300,37 @@ export const register: Register = (on, config) => {
         isDeferred: false,
         inputSchema: { type: 'object', properties: { reason: { type: 'string', maxLength: 200, description: 'What the user said, or why the phrase was no order.' } }, required: ['reason'], additionalProperties: false },
       });
+      await $.tool.register({
+        name: STICKY_ADD,
+        description: STICKY_ADD_DESCRIPTION,
+        isDeferred: false,
+        inputSchema: {
+          type: 'object',
+          properties: {
+            kind: { type: 'string', enum: ['question', 'thread'], description: 'question: one you would have asked the user; thread: open work only the user can close.' },
+            text: { type: 'string', maxLength: 300, description: 'The question or the thread, as the user should read it.' },
+            ruling: { type: 'string', maxLength: 200, description: 'For a question: what you went with meanwhile and how to flip it.' },
+          },
+          required: ['kind', 'text'],
+          additionalProperties: false,
+        },
+      });
+      await $.tool.register({
+        name: STICKY_REMOVE,
+        description: STICKY_REMOVE_DESCRIPTION,
+        isDeferred: false,
+        inputSchema: {
+          type: 'object',
+          properties: {
+            id: { type: 'integer', minimum: 1, description: 'The item\'s number: 3 for S3.' },
+            outcome: { type: 'string', maxLength: 200, description: 'How the user\'s answer was applied, or why the thread closed.' },
+          },
+          required: ['id', 'outcome'],
+          additionalProperties: false,
+        },
+      });
       await commandRegister(st, $);
+      await stickyPaneSync(st, $, stickyRead(await read($, STICKY)), 'session.start');
       const s = switchRead(await read($, SWITCH));
       st.isOn = s.isOn;
       if (st.options.statusLine) $.ui.status(statusEntry(s));
@@ -275,7 +352,8 @@ export const register: Register = (on, config) => {
       const isUser = isUserOrigin(e.origin.kind) && e.isMeta !== true;
       const prompt = { text: e.text, isUser, now };
       const lawFound = lawLookNeeded(promptSwitch(switchRead(await read($, SWITCH)), prompt, st.options.patterns)) && await lawInContext(st, $, law, 'prompt.submit');
-      const out = await change(st, $, (s) => promptContext(s, prompt, st.options.patterns, law, lawFound));
+      const sticky = stickyRead(await read($, STICKY));
+      const out = await change(st, $, (s) => promptContext(s, prompt, st.options.patterns, law, lawFound, sticky));
       if (st.options.stateFile !== '' && st.fileSession !== (await $.session.id())) await writeStateFile(st, $, out.next);
       if (out.context.length > 0) return next({ ...e, context: [...(e.context ?? []), ...out.context] });
     } catch (error) {
@@ -322,6 +400,40 @@ export const register: Register = (on, config) => {
     return { result: settled.text, content: [{ type: 'text', text: settled.text }] };
   }).catch(() => ({ deny: 'god-speed: lifting failed; god speed may still be on. Tell the user.' }));
 
+  // The sticky tools: never shown to a sub-agent; shown to the main chat while god speed is on or items wait.
+  on('tool.offer', { tool: STICKY_ADD_LISTED }, async ($, e, next) => (e.agentId === undefined && await stickyIsOffered($) ? next(e) : { isOffered: false }))
+    .catch(($, e, next) => (e.agentId !== undefined ? { isOffered: false } : next(e)));
+  on('tool.offer', { tool: STICKY_REMOVE_LISTED }, async ($, e, next) => (e.agentId === undefined && await stickyIsOffered($) ? next(e) : { isOffered: false }))
+    .catch(($, e, next) => (e.agentId !== undefined ? { isOffered: false } : next(e)));
+
+  on('tool.run', { tool: STICKY_ADD_LISTED }, async ($, e) => {
+    const now = await $.clock.now();
+    const isOn = switchRead(await read($, SWITCH)).isOn;
+    const input = e as unknown as { kind?: unknown; text?: unknown; ruling?: unknown };
+    let answer: { deny: string } | { text: string } = { deny: 'god-speed: no answer' };
+    await stickyChange(st, $, (s) => {
+      const out = stickyAdd(s, { ...(e.agentId === undefined ? {} : { agentId: e.agentId }), isOn, kind: input.kind, text: input.text, ruling: input.ruling, now });
+      answer = out;
+      return { next: 'deny' in out ? s : out.next };
+    });
+    const settled = answer as { deny: string } | { text: string };
+    if ('deny' in settled) return { deny: settled.deny };
+    return { result: settled.text, content: [{ type: 'text', text: settled.text }] };
+  }).catch(() => ({ deny: 'god-speed: pinning failed; the sticky is unchanged. Put the question in your report.' }));
+
+  on('tool.run', { tool: STICKY_REMOVE_LISTED }, async ($, e) => {
+    const input = e as unknown as { id?: unknown; outcome?: unknown };
+    let answer: { deny: string } | { text: string } = { deny: 'god-speed: no answer' };
+    await stickyChange(st, $, (s) => {
+      const out = stickyRemove(s, { ...(e.agentId === undefined ? {} : { agentId: e.agentId }), id: input.id, outcome: input.outcome });
+      answer = out;
+      return { next: 'deny' in out ? s : out.next };
+    });
+    const settled = answer as { deny: string } | { text: string };
+    if ('deny' in settled) return { deny: settled.deny };
+    return { result: settled.text, content: [{ type: 'text', text: settled.text }] };
+  }).catch(() => ({ deny: 'god-speed: taking the item off failed; the sticky is unchanged.' }));
+
   // A Skill call naming the law loads nothing: off, only the user turns it on; on, the law is already here.
   // Every other main-chat tool result carries a line owed mid-turn.
   on('tool.call', async ($, e, next) => {
@@ -333,7 +445,8 @@ export const register: Register = (on, config) => {
       if (!lineOwed(before)) return result;
       const law = await lawText(st, $);
       const lawFound = lawLookNeeded(before) && await lawInContext(st, $, law, 'tool.call');
-      const { lines } = await change(st, $, (s) => owedLines(s, law, s.hasLaw ?? lawFound));
+      const sticky = stickyRead(await read($, STICKY));
+      const { lines } = await change(st, $, (s) => owedLines(s, law, s.hasLaw ?? lawFound, sticky));
       if (lines.length > 0) return { ...result, context: [...(result.context ?? []), ...lines] };
     } catch (error) {
       fault(st, $, 'warning', 'owed-line-failed', 'tool.call', error, `god-speed: adding the owed line to the tool result failed: ${message(error)}`);
@@ -348,6 +461,9 @@ export const register: Register = (on, config) => {
       try { await change(st, $, (s) => ({ next: switchCompacted(s) })); }
       catch (error) { fault(st, $, 'error', 'compaction-unseen', 'classic.SessionStart', error, `god-speed: marking the compaction failed, the law may not come again: ${message(error)}`); }
     }
+    // The pane outlasts /clear, which starts the sticky empty, and a resume inside the process raises no session.start:
+    // each main-chat start fits the pane to the sticky it holds.
+    if (e.agent_id === undefined) await stickyPaneSync(st, $, stickyRead(await read($, STICKY)), 'classic.SessionStart');
     return next(e);
   }).catch(($, e, next) => next(e));
 
@@ -376,7 +492,7 @@ export const register: Register = (on, config) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e);
     const s = switchRead(await read($, SWITCH));
-    const layout = bandLayout(s, { columns: e.props.bodyColumns, now: await $.clock.now(), frame: await read($, FRAME), isWorking: e.props.isWorking, motion: st.options.motion, mode: st.options.band });
+    const layout = bandLayout(s, { columns: e.props.bodyColumns, now: await $.clock.now(), frame: await read($, FRAME), isWorking: e.props.isWorking, motion: st.options.motion, mode: st.options.band, sticky: stickyRead(await read($, STICKY)).items.length });
     if (layout === null) return next(e);
     const { Box, Button, Text } = $.ui.resolve(e);
     const gap = e.props.maxRows >= 2 ? 1 : 0;
@@ -399,6 +515,24 @@ export const register: Register = (on, config) => {
         {layout.facts.map((piece, i) => <Text key={`f${i}`} {...tone[piece.tone]} wrap="truncate">{piece.text}</Text>)}
         {layout.lift ? <Text key="lift-gap">{'  '}</Text> : null}
         {layout.lift ? <Button key="god-speed-lift" label={LIFT_LABEL} onPress={() => bandPress(st, $, 'off')} /> : null}
+      </Box>
+    );
+  });
+
+  // The Sticky pane: one block per item, newest last; the engine scrolls a body taller than the pane.
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Text } = $.ui.resolve(e);
+    const sticky = stickyRead(await read($, STICKY));
+    if (sticky.items.length === 0) return <Box><Text dimColor>Nothing on the sticky.</Text></Box>;
+    return (
+      <Box flexDirection="column">
+        {sticky.items.map((item, i) => (
+          <Box key={`s${item.id}`} flexDirection="column" marginTop={i === 0 ? 0 : 1}>
+            <Text bold>{stickyHeading(item)}</Text>
+            <Text>{item.text}</Text>
+            {item.ruling === undefined ? null : <Text dimColor>{item.ruling}</Text>}
+          </Box>
+        ))}
       </Box>
     );
   });

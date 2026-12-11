@@ -4,7 +4,7 @@ import { OFF, switchOff, switchOn, type GodSpeed } from '../plugins/god-speed/sr
 
 const T = 10_000_000;
 const ON: GodSpeed = { ...switchOn(OFF, 'prompt', T), requests: 3, told: 'on', hasLaw: true };
-const view = (columns: number, extra: Partial<BandView> = {}): BandView => ({ columns, now: T + 12 * 60_000, frame: 0, isWorking: false, motion: true, mode: 'always', ...extra });
+const view = (columns: number, extra: Partial<BandView> = {}): BandView => ({ columns, now: T + 12 * 60_000, frame: 0, isWorking: false, motion: true, mode: 'always', sticky: 0, ...extra });
 const still = [{ text: ' ↯ GOD SPEED ', lit: false }];
 
 describe('band', () => {
@@ -24,6 +24,20 @@ describe('band', () => {
     const out = bandLayout(ON, view(columns));
     expect(out).toEqual({ kind: 'on', trail: head ? '  ░▒▓' : '', title: still, cap: head, facts, lift });
     if (out?.kind === 'on' && columns >= 19) expect(cells(out.trail + out.title.map((p) => p.text).join('') + '▌' + out.facts.map((p) => p.text).join('')) + (lift ? 10 : 0)).toBeLessThanOrEqual(columns);
+  });
+
+  const pin2 = [t(' · ', 'sep'), t('2 on the sticky', 'strong')];
+  it.each([
+    [120, [...on12, ...pin2, ...req3, ...rem]],
+    [60, [...on12, ...pin2]],
+    [54, [...on12, ...pin2]],
+    [53, on12],
+  ])('on with two on the sticky at %i columns: facts %j', (columns, facts) => {
+    expect(bandLayout(ON, view(columns, { sticky: 2 }))).toEqual({ kind: 'on', trail: '  ░▒▓', title: still, cap: true, facts, lift: true });
+  });
+
+  it('the off row never names the sticky', () => {
+    expect(bandLayout(OFF, view(120, { sticky: 2 }))).toEqual(bandLayout(OFF, view(120)));
   });
 
   it('moves the trail only while sweeping, always five cells', () => {
