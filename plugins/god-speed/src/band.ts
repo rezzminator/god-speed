@@ -11,8 +11,8 @@ export type Tone = 'strong' | 'plain' | 'quiet' | 'sep';
 export type Piece = { text: string; tone: Tone };
 export type BandOn = { kind: 'on'; trail: string; title: TitlePiece[]; cap: boolean; facts: Piece[]; lift: boolean };
 export type BandOff = { kind: 'off'; indent: number; text: string };
-/** `sticky`: the items on the sticky, a fact while on and non-empty. */
-export type BandView = { columns: number; now: number; frame: number; isWorking: boolean; motion: boolean; mode: BandMode; sticky: number };
+/** `sticky`: the items on the sticky, a fact while on and non-empty; `rulings`: the log's count text, '' while it is empty. */
+export type BandView = { columns: number; now: number; frame: number; isWorking: boolean; motion: boolean; mode: BandMode; sticky: number; rulings: string };
 
 export const TITLE = ' ↯ GOD SPEED ';
 export const LIFT_LABEL = 'lift';
@@ -79,6 +79,7 @@ export function bandLayout(s: GodSpeed, view: BandView): BandOn | BandOff | null
     const wanted: Piece[] = [
       { text: `on ${s.since === null ? '<1m' : durationText(s.since, view.now)}`, tone: 'strong' },
       ...(view.sticky > 0 ? [{ text: stickyCountText(view.sticky), tone: 'strong' as const }] : []),
+      ...(view.rulings !== '' ? [{ text: view.rulings, tone: 'strong' as const }] : []),
       { text: requestsText(s.requests), tone: 'plain' },
       { text: REMINDER, tone: 'quiet' },
     ];

@@ -1,6 +1,7 @@
 import type { GodSpeed, Who } from './switch';
 import { switchOn } from './switch';
 import { phraseMatches } from './phrase';
+import { RULINGS_EMPTY, rulingLines, type RulingsLog } from './rulings';
 import { STICKY_EMPTY, stickyLines, type GodSpeedSticky } from './sticky';
 
 // What the model reads about god speed, as context added to a main-chat prompt or tool result (never the system
@@ -47,11 +48,11 @@ export function lawLookNeeded(s: GodSpeed): boolean {
 /**
  * The line the switch owes the model, edge-triggered: the law only when it is not in the context (`lawInContext`, the
  * resolved `hasLaw`), one short line when it is, nothing when the model already knows. A restate after a compaction
- * also lists the open sticky items, so the model still knows what it pinned.
+ * also lists the open sticky items and the live rulings, so the model still knows what it pinned and decided.
  */
-export function owedLines(s: GodSpeed, law: string, lawInContext: boolean, sticky: GodSpeedSticky = STICKY_EMPTY): { lines: string[]; next: GodSpeed } {
+export function owedLines(s: GodSpeed, law: string, lawInContext: boolean, sticky: GodSpeedSticky = STICKY_EMPTY, rulings: RulingsLog = RULINGS_EMPTY): { lines: string[]; next: GodSpeed } {
   const owed = switchOwedLines(s, law, lawInContext);
-  return s.restate && owed.lines.length > 0 ? { ...owed, lines: [...owed.lines, ...stickyLines(sticky)] } : owed;
+  return s.restate && owed.lines.length > 0 ? { ...owed, lines: [...owed.lines, ...stickyLines(sticky), ...rulingLines(rulings, sticky)] } : owed;
 }
 
 function switchOwedLines(s: GodSpeed, law: string, lawInContext: boolean): { lines: string[]; next: GodSpeed } {
@@ -75,9 +76,9 @@ export function promptSwitch(s: GodSpeed, prompt: { text: string; isUser: boolea
 }
 
 /** A main-chat prompt: the switch after it, and the line it owes; `lawFound` stands for `hasLaw` when that is unknown. */
-export function promptContext(s: GodSpeed, prompt: { text: string; isUser: boolean; now: number }, patterns: readonly RegExp[], law: string, lawFound: boolean, sticky: GodSpeedSticky = STICKY_EMPTY): { next: GodSpeed; context: string[] } {
+export function promptContext(s: GodSpeed, prompt: { text: string; isUser: boolean; now: number }, patterns: readonly RegExp[], law: string, lawFound: boolean, sticky: GodSpeedSticky = STICKY_EMPTY, rulings: RulingsLog = RULINGS_EMPTY): { next: GodSpeed; context: string[] } {
   const next = promptSwitch(s, prompt, patterns);
-  const owed = owedLines(next, law, next.hasLaw ?? lawFound, sticky);
+  const owed = owedLines(next, law, next.hasLaw ?? lawFound, sticky, rulings);
   return { next: owed.next, context: owed.lines };
 }
 

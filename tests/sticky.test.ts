@@ -57,15 +57,26 @@ describe('sticky', () => {
     ['a fractional id', TWO, 1.5, { deny: "id is an item's number, 3 for S3; open: S1, S3." }],
     ['any id on an empty sticky', STICKY_EMPTY, 1, { deny: 'S1 is not on the sticky; the sticky is empty.' }],
   ])('removes %s', (_name, s, id, out) => {
-    expect(stickyRemove(s, { id, outcome: 'applied' })).toEqual(out);
+    expect(stickyRemove(s, { id, outcome: 'applied', verdict: 'kept' })).toEqual(out);
   });
 
   it.each([
     ['a sub-agent', { agentId: 'a1', outcome: 'x' }, 'Only the main chat keeps the sticky; return the question to your parent instead.'],
     ['no outcome', { outcome: ' ' }, "god_speed_sticky_remove needs an outcome: how the user's answer was applied, or why the thread closed."],
     ['an outcome past 200', { outcome: 'x'.repeat(201) }, 'outcome is over 200 characters; shorten it.'],
+    ['a bad verdict', { outcome: 'x', verdict: 'maybe' }, 'verdict is "kept" or "flipped".'],
+    ['no verdict on an item that carried a ruling', { outcome: 'x' }, 'S1 carried a ruling: say whether the user kept it or flipped it, verdict "kept" or "flipped".'],
   ])('refuses a removal by %s', (_name, call, deny) => {
     expect(stickyRemove(TWO, { id: 1, ...call })).toEqual({ deny });
+  });
+
+  it.each([
+    ['kept', 1, 'kept'],
+    ['flipped', 1, 'flipped'],
+    ['a thread with no ruling and no verdict', 3, undefined],
+    ['a thread with no ruling and a verdict', 3, 'kept'],
+  ])('removes with a verdict: %s', (_name, id, verdict) => {
+    expect(stickyRemove(TWO, { id, outcome: 'applied', verdict })).toMatchObject({ text: `Took S${id} off; 1 on the sticky.` });
   });
 
   it('heads each item and lists the open ones for the model, nothing when empty', () => {

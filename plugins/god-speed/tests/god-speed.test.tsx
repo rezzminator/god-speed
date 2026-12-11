@@ -7,6 +7,9 @@ const T0 = 1_800_000_000_000;
 const TOOL = 'mcp__god-speed__god_speed_off';
 const ADD = 'mcp__god-speed__god_speed_sticky_add';
 const REMOVE = 'mcp__god-speed__god_speed_sticky_remove';
+const RULING = 'mcp__god-speed__god_speed_ruling_add';
+const RULINGS_FILE = '/home-test/.local/state/god-speed/rulings.sess-1.jsonl';
+const AT0 = '2027-01-15T08:00:00.000Z';
 const PANE = { plugin: 'god-speed', component: 'Pane', requestId: 'sticky', surface: 'terminal', props: { title: 'Sticky', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} } } as const;
 const PINNED_HEAD = 'Still on the sticky, waiting on the user; take each off with god_speed_sticky_remove once the user answers it:';
 /** The law's first line over 80 characters is what the context is searched for. */
@@ -38,9 +41,18 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   const statuses: (string | undefined)[] = [];
   const tools: string[] = [];
   const prompts: { text: string; context: readonly string[] | undefined }[] = [];
-  on('fs.read', async (_$, e) => { reads.push(e.path); return { value: LAW_FILE } as never; });
-  on('fs.write', async (_$, e) => { files.set(e.path, e.text); return { value: undefined } as never; });
-  on('fs.stat', async () => { throw new Error('ENOENT'); });
+  // Files written, or set by a test, read back with a version a conditional write must match; any other read is the law.
+  const versions = new Map<string, number>();
+  const version = (path: string): number => versions.get(path) ?? (files.has(path) ? 1 : 0);
+  on('fs.read', async (_$, e) => { if (files.has(e.path)) return { value: files.get(e.path) } as never; reads.push(e.path); return { value: LAW_FILE } as never; });
+  on('fs.write', async (_$, e) => {
+    if (e.ifVersion !== undefined && e.ifVersion !== version(e.path)) return { value: { isSet: false, version: version(e.path) } } as never;
+    files.set(e.path, e.text);
+    versions.set(e.path, version(e.path) + 1);
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: version(e.path) } } as never;
+  });
+  on('fs.exists', async (_$, e) => ({ value: files.has(e.path) }) as never);
+  on('fs.stat', async (_$, e) => { if (!files.has(e.path)) throw new Error('ENOENT'); return { value: { kind: 'file', size: files.get(e.path)!.length, mtimeMs: 0, isLink: false, version: version(e.path) } } as never; });
   const rows: { level: string; event: string; detail?: unknown }[] = [];
   on('process.run', async (_$, e) => {
     const argv = e.argv as string[];
@@ -120,12 +132,12 @@ function nodesOf(tree: unknown): { text: string; props: Record<string, unknown> 
   return nodes;
 }
 
-/** The Sticky pane's Text nodes, a dimmed one marked `(dim)`. */
+/** The Sticky pane's Text nodes, a dimmed one marked `(dim)`, a struck-through one `(struck)`. */
 async function pane($: Engine): Promise<string[]> {
   const ui = await $.ui.mount(PANE as never);
   const nodes = nodesOf(await ui.drawn());
   await ui.unmount();
-  return nodes.map((n) => (n.props.dimColor === true ? `${n.text} (dim)` : n.text));
+  return nodes.map((n) => `${n.text}${n.props.dimColor === true ? ' (dim)' : ''}${n.props.strikethrough === true ? ' (struck)' : ''}`);
 }
 
 async function offered($: Engine, tool: string, agentId?: string): Promise<boolean> {
@@ -164,7 +176,7 @@ describe('god speed', () => {
     expect(await band($)).toEqual([]);
     expect(w.statuses).toEqual([]);
     expect(w.files.get(STATE_FILE)).toBe('{"version":1,"state":"off","since":null,"by":null,"reason":null}\n');
-    expect(w.tools).toEqual(['god_speed_off', 'god_speed_sticky_add', 'god_speed_sticky_remove']);
+    expect(w.tools).toEqual(['god_speed_off', 'god_speed_sticky_add', 'god_speed_sticky_remove', 'god_speed_ruling_add']);
     await start($);
     expect(w.registered).toEqual(['god-speed', 'god-speed']);
     expect(w.invalidated).toEqual([]);
@@ -464,24 +476,54 @@ describe('god speed', () => {
     await command($, 'on');
     expect(await band($)).toEqual([]);
   });
-  test('the sticky pins items into a pane it opens unasked, and closes it once the last is taken off', async ($, on) => {
+  test('the sticky pins items into a pane it opens unasked, logs each ruling with the user\'s verdict, and keeps the pane while rulings stand', async ($, on) => {
     const w = world(on);
     await start($);
     expect(w.paneLog).toEqual([]);
     await say($, 'god speed');
-    expect(await $.tool.run({ tool: ADD, kind: 'question', text: 'Keep the old route?', ruling: 'kept it behind a flag' } as never)).toEqual({ result: 'Pinned S1; 1 on the sticky.', text: 'Pinned S1; 1 on the sticky.', content: [{ type: 'text', text: 'Pinned S1; 1 on the sticky.' }] });
+    const pinned = 'Pinned S1; 1 on the sticky. Logged its ruling as R1.';
+    expect(await $.tool.run({ tool: ADD, kind: 'question', text: 'Keep the old route?', ruling: 'kept it behind a flag' } as never)).toEqual({ result: pinned, text: pinned, content: [{ type: 'text', text: pinned }] });
     expect(w.paneLog).toEqual(['open sticky Sticky']);
     expect((await $.tool.run({ tool: ADD, kind: 'thread', text: 'The signing key is missing.' } as never)).result).toBe('Pinned S2; 2 on the sticky.');
     expect(w.paneLog).toEqual(['open sticky Sticky']);
-    expect(await pane($)).toEqual(['S1 · question', 'Keep the old route?', 'kept it behind a flag (dim)', 'S2 · thread', 'The signing key is missing.']);
-    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '2 on the sticky', ' · ', '1 request', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
+    expect(await pane($)).toEqual(['Needs you', 'S1 · question', 'Keep the old route?', 'kept it behind a flag (dim)', 'S2 · thread', 'The signing key is missing.']);
+    expect(await band($, 140)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '2 on the sticky', ' · ', '1 ruling (1 live)', ' · ', '1 request', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
     expect(await $.tool.run({ tool: REMOVE, id: 7, outcome: 'x' } as never)).toEqual({ deny: 'S7 is not on the sticky; open: S1, S2.' });
-    expect((await $.tool.run({ tool: REMOVE, id: 1, outcome: 'user said drop it: removed the route' } as never)).result).toBe('Took S1 off; 1 on the sticky.');
-    expect(await pane($)).toEqual(['S2 · thread', 'The signing key is missing.']);
+    expect(await $.tool.run({ tool: REMOVE, id: 1, outcome: 'x' } as never)).toEqual({ deny: 'S1 carried a ruling: say whether the user kept it or flipped it, verdict "kept" or "flipped".' });
+    expect((await $.tool.run({ tool: REMOVE, id: 1, outcome: 'user said drop it: removed the route', verdict: 'flipped' } as never)).result).toBe('Took S1 off; 1 on the sticky. R1 flipped by the user.');
     expect((await $.tool.run({ tool: REMOVE, id: 2, outcome: 'user sent the key' } as never)).result).toBe('Took S2 off; the sticky is empty.');
-    expect(w.paneLog).toEqual(['open sticky Sticky', 'close sticky']);
-    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '1 request', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
-    expect((await $.tool.run({ tool: ADD, kind: 'question', text: 'Again?' } as never)).result).toBe('Pinned S3; 1 on the sticky.');
+    expect(w.paneLog).toEqual(['open sticky Sticky']);
+    expect((await $.tool.run({ tool: RULING, text: 'Port 8080.', flip: 'set PORT' } as never)).result).toBe('Logged R2; 2 rulings (1 live).');
+    expect(w.files.get(RULINGS_FILE)).toBe([
+      `{"at":"${AT0}","id":1,"kind":"ruling","text":"kept it behind a flag","flip":"answer S1 on the sticky","sticky":1}`,
+      `{"at":"${AT0}","kind":"answer","ruling":1,"verdict":"flipped","outcome":"user said drop it: removed the route"}`,
+      `{"at":"${AT0}","id":2,"kind":"ruling","text":"Port 8080.","flip":"set PORT"}`,
+    ].join('\n') + '\n');
+    expect(await pane($)).toEqual(['Needs you', 'Nothing waits on you. (dim)', 'Rulings', '08:00Z R2 live · Port 8080.', '  flip: set PORT (dim)', '08:00Z R1 flipped by you · kept it behi… (dim) (struck)', '  flip: answer S1 on the sticky (dim)']);
+    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '2 rulings (1 live)', ' · ', '1 request', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
+    expect((await $.tool.run({ tool: ADD, kind: 'question', text: 'Rename it?', ruling: 'kept the name' } as never)).result).toBe('Pinned S3; 1 on the sticky. Logged its ruling as R3.');
+    expect(await pane($)).toEqual(['Needs you', 'S3 · question', 'Rename it?', 'kept the name (dim)', 'Rulings', '08:00Z R2 live · Port 8080.', '  flip: set PORT (dim)', '08:00Z R1 flipped by you · kept it behi… (dim) (struck)', '  flip: answer S1 on the sticky (dim)']);
+    expect((await $.tool.run({ tool: REMOVE, id: 3, outcome: 'user agreed', verdict: 'kept' } as never)).result).toBe('Took S3 off; the sticky is empty. R3 kept.');
+    expect((await pane($)).slice(3, 5)).toEqual(['08:00Z R3 kept · kept the name (dim)', '  flip: answer S3 on the sticky (dim)']);
+  });
+
+  test('the ruling tool: offered only while on, appended to the session file a start reads back, lines that do not parse skipped', async ($, on) => {
+    const w = world(on);
+    const old = '{"at":"2026-12-12T10:04:00Z","id":5,"kind":"ruling","text":"Kept the window.","flip":"delete compact.window"}';
+    w.files.set(RULINGS_FILE, `${old}\nnot json\n{"at":"x","kind":"ruling"`);
+    await start($);
+    expect(w.paneLog).toEqual(['open sticky Sticky']);
+    expect(await offered($, RULING)).toBe(false);
+    expect(await $.tool.run({ tool: RULING, text: 'x', flip: 'y' } as never)).toEqual({ deny: 'God speed is off: put the decision in your reply instead of logging it.' });
+    await command($, 'on');
+    expect([await offered($, RULING), await offered($, RULING, 'a1')]).toEqual([true, false]);
+    expect(await $.tool.run({ tool: RULING, text: 'x', flip: 'y', agentId: 'a1' } as never)).toEqual({ deny: 'Only the main chat logs rulings; return the ruling to your parent instead.' });
+    expect((await $.tool.run({ tool: RULING, text: 'Port 8080.', flip: 'set PORT' } as never)).result).toBe('Logged R6; 2 rulings (2 live).');
+    expect(w.files.get(RULINGS_FILE)).toBe(`${old}\nnot json\n{"at":"x","kind":"ruling"\n{"at":"${AT0}","id":6,"kind":"ruling","text":"Port 8080.","flip":"set PORT"}\n`);
+    await $.classic.SessionStart({ source: 'clear' });
+    expect(w.paneLog).toEqual(['open sticky Sticky']);
+    await end($);
+    expect(w.rows.filter((r) => r.event === 'rulings-lines-skipped')).toEqual([{ level: 'warning', event: 'rulings-lines-skipped', detail: { path: RULINGS_FILE, skipped: 2 } }]);
   });
 
   test('the sticky tools: offered while on or while items wait, never to a sub-agent, which is refused', async ($, on) => {
@@ -531,15 +573,16 @@ describe('god speed', () => {
     expect(w.paneLog).toEqual(['open sticky Sticky', 'open sticky Sticky', 'close sticky', 'close sticky']);
   });
 
-  test('after a main-chat compaction the owed line lists what is still on the sticky', async ($, on) => {
+  test('after a main-chat compaction the owed line lists what is still on the sticky and the live rulings', async ($, on) => {
     const w = world(on);
     await start($);
     await say($, 'god speed');
     await $.tool.run({ tool: ADD, kind: 'question', text: 'Keep the old route?', ruling: 'kept it behind a flag' } as never);
+    await $.tool.run({ tool: RULING, text: 'Port 8080.', flip: 'set PORT' } as never);
     expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual({ result: 'output: god speed' });
     w.api.answer = [...SUMMARY, { role: 'user', content: [{ type: 'text', text: LAW }] }];
     await $.classic.SessionStart({ source: 'compact' });
-    expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual({ result: 'output: god speed', context: ['God speed is still on: its law, given earlier in this chat, still binds.', `${PINNED_HEAD}\n- S1 · question: Keep the old route? (meanwhile: kept it behind a flag)`] });
+    expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual({ result: 'output: god speed', context: ['God speed is still on: its law, given earlier in this chat, still binds.', `${PINNED_HEAD}\n- S1 · question: Keep the old route? (meanwhile: kept it behind a flag)`, 'Rulings you took for the user that still stand; each holds until the user flips it:\n- R2: Port 8080. (flip: set PORT)'] });
     await say($, 'next');
     expect(await lastContext(w)).toBeUndefined();
   });

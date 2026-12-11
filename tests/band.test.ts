@@ -4,7 +4,7 @@ import { OFF, switchOff, switchOn, type GodSpeed } from '../plugins/god-speed/sr
 
 const T = 10_000_000;
 const ON: GodSpeed = { ...switchOn(OFF, 'prompt', T), requests: 3, told: 'on', hasLaw: true };
-const view = (columns: number, extra: Partial<BandView> = {}): BandView => ({ columns, now: T + 12 * 60_000, frame: 0, isWorking: false, motion: true, mode: 'always', sticky: 0, ...extra });
+const view = (columns: number, extra: Partial<BandView> = {}): BandView => ({ columns, now: T + 12 * 60_000, frame: 0, isWorking: false, motion: true, mode: 'always', sticky: 0, rulings: '', ...extra });
 const still = [{ text: ' ↯ GOD SPEED ', lit: false }];
 
 describe('band', () => {
@@ -36,8 +36,18 @@ describe('band', () => {
     expect(bandLayout(ON, view(columns, { sticky: 2 }))).toEqual({ kind: 'on', trail: '  ░▒▓', title: still, cap: true, facts, lift: true });
   });
 
+  const rul = [t(' · ', 'sep'), t('5 rulings (3 live)', 'strong')];
+  it.each([
+    [120, 2, [...on12, ...pin2, ...rul, ...req3]],
+    [120, 0, [...on12, ...rul, ...req3, ...rem]],
+    [75, 2, [...on12, ...pin2, ...rul]],
+    [74, 2, [...on12, ...pin2]],
+  ])('on with rulings at %i columns and %i on the sticky: facts %j', (columns, sticky, facts) => {
+    expect(bandLayout(ON, view(columns, { sticky, rulings: '5 rulings (3 live)' }))).toEqual({ kind: 'on', trail: '  ░▒▓', title: still, cap: true, facts, lift: true });
+  });
+
   it('the off row never names the sticky', () => {
-    expect(bandLayout(OFF, view(120, { sticky: 2 }))).toEqual(bandLayout(OFF, view(120)));
+    expect(bandLayout(OFF, view(120, { sticky: 2, rulings: '1 ruling (1 live)' }))).toEqual(bandLayout(OFF, view(120)));
   });
 
   it('moves the trail only while sweeping, always five cells', () => {

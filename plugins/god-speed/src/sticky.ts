@@ -13,6 +13,8 @@ export const RULING_MAX = 200;
 export const OUTCOME_MAX = 200;
 
 const KINDS: readonly unknown[] = ['question', 'thread'];
+/** A ruling's verdict as the user gave it; the rulings log reads the same two words. */
+export const VERDICTS: readonly unknown[] = ['kept', 'flipped'];
 
 function isItem(value: unknown): value is GodSpeedStickyItem {
   if (typeof value !== 'object' || value === null) return false;
@@ -52,12 +54,12 @@ export function stickyHeading(item: GodSpeedStickyItem): string {
 const SUB_AGENT = 'Only the main chat keeps the sticky; return the question to your parent instead.';
 
 /** Characters as the model counts them: code points, so an emoji is one. */
-function length(text: string): number {
+export function length(text: string): number {
   return Array.from(text).length;
 }
 
 /** A trimmed string field: '' when absent or not a string. */
-function field(value: unknown): string {
+export function field(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
@@ -76,7 +78,8 @@ export function stickyAdd(s: GodSpeedSticky, call: { agentId?: string; isOn: boo
 }
 
 /** `god_speed_sticky_remove`: takes one item off once the user answered it; an unknown id names the open ones. */
-export function stickyRemove(s: GodSpeedSticky, call: { agentId?: string; id: unknown; outcome: unknown }): { deny: string } | { text: string; next: GodSpeedSticky } {
+/** `verdict`, kept or flipped, is owed for an item that carried a ruling: the rulings log records the user's call. */
+export function stickyRemove(s: GodSpeedSticky, call: { agentId?: string; id: unknown; outcome: unknown; verdict?: unknown }): { deny: string } | { text: string; next: GodSpeedSticky } {
   if (call.agentId !== undefined) return { deny: SUB_AGENT };
   const outcome = field(call.outcome);
   if (outcome === '') return { deny: "god_speed_sticky_remove needs an outcome: how the user's answer was applied, or why the thread closed." };
@@ -84,7 +87,10 @@ export function stickyRemove(s: GodSpeedSticky, call: { agentId?: string; id: un
   const open = s.items.length === 0 ? 'the sticky is empty' : `open: ${s.items.map((item) => stickyIdText(item.id)).join(', ')}`;
   const id = call.id;
   if (typeof id !== 'number' || !Number.isInteger(id) || id < 1) return { deny: `id is an item's number, 3 for S3; ${open}.` };
-  if (!s.items.some((item) => item.id === id)) return { deny: `${stickyIdText(id)} is not on the sticky; ${open}.` };
+  const item = s.items.find((each) => each.id === id);
+  if (item === undefined) return { deny: `${stickyIdText(id)} is not on the sticky; ${open}.` };
+  if (call.verdict !== undefined && !VERDICTS.includes(call.verdict)) return { deny: 'verdict is "kept" or "flipped".' };
+  if (item.ruling !== undefined && call.verdict === undefined) return { deny: `${stickyIdText(id)} carried a ruling: say whether the user kept it or flipped it, verdict "kept" or "flipped".` };
   const next = { ...s, items: s.items.filter((item) => item.id !== id) };
   const left = next.items.length === 0 ? 'the sticky is empty' : stickyCountText(next.items.length);
   return { text: `Took ${stickyIdText(id)} off; ${left}.`, next };

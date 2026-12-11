@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { lawBody, lawNeedle, messagesHoldText, promptContext, skillNamesGodSpeed, skillRefusal } from '../plugins/god-speed/src/context';
 import { DEFAULT_PHRASE, phrasesCompile } from '../plugins/god-speed/src/phrase';
+import { RULINGS_EMPTY, rulingsParse, type RulingsLog } from '../plugins/god-speed/src/rulings';
 import { STICKY_EMPTY, stickyLines, type GodSpeedSticky } from '../plugins/god-speed/src/sticky';
 import { OFF, switchCompacted, switchOff, switchOn, type GodSpeed } from '../plugins/god-speed/src/switch';
 
@@ -71,6 +72,16 @@ describe('context', () => {
   });
 
   const PINNED: GodSpeedSticky = { next: 2, items: [{ id: 1, kind: 'question', text: 'Keep the old route?', ruling: 'kept behind a flag', at: 1 }] };
+  const RULED = rulingsParse([
+    '{"at":"2026-12-12T10:04:00Z","id":1,"kind":"ruling","text":"Kept the 100k window behind compact.window.","flip":"delete compact.window"}',
+    '{"at":"2026-12-12T10:05:00Z","id":2,"kind":"ruling","text":"Dropped the legacy route.","flip":"answer S1 on the sticky","sticky":1}',
+    '{"at":"2026-12-12T10:09:00Z","kind":"answer","ruling":2,"verdict":"kept","outcome":"user agreed"}',
+  ].join('\n'));
+  const RULED_PINNED = rulingsParse([
+    '{"at":"2026-12-12T10:04:00Z","id":1,"kind":"ruling","text":"Kept the 100k window behind compact.window.","flip":"delete compact.window"}',
+    '{"at":"2026-12-12T10:05:00Z","id":2,"kind":"ruling","text":"kept behind a flag","flip":"answer S1 on the sticky","sticky":1}',
+  ].join('\n'));
+  const RULED_LINE = 'Rulings you took for the user that still stand; each holds until the user flips it:\n- R1: Kept the 100k window behind compact.window. (flip: delete compact.window)';
   const PINNED_LINE = 'Still on the sticky, waiting on the user; take each off with god_speed_sticky_remove once the user answers it:\n- S1 · question: Keep the old route? (meanwhile: kept behind a flag)';
   it.each([
     ['on, law gone', switchCompacted(say(OFF, 'god speed', 1).next), false, PINNED, [`God speed is on: the user turned it on earlier in this chat. Its law follows and binds every request until god speed is lifted; do not load the god-speed skill.`, LAW, PINNED_LINE]],
@@ -78,9 +89,13 @@ describe('context', () => {
     ['off after a model lift', switchCompacted(switchOff(say(OFF, 'god speed', 1).next, 'model', 2, 'asked')), false, PINNED, ['God speed is off. Ask the user at forks.', PINNED_LINE]],
     ['on, an empty sticky', switchCompacted(say(OFF, 'god speed', 1).next), true, STICKY_EMPTY, ['God speed is still on: its law, given earlier in this chat, still binds.']],
     ['no compaction', say(OFF, 'god speed', 1).next, true, PINNED, []],
-  ] as const)('the restate after a compaction lists the sticky: %s', (_name, s, lawFound, sticky, lines) => {
+    ['on, live and settled rulings', switchCompacted(say(OFF, 'god speed', 1).next), true, STICKY_EMPTY, ['God speed is still on: its law, given earlier in this chat, still binds.', RULED_LINE], RULED],
+    ['on, the sticky and rulings', switchCompacted(say(OFF, 'god speed', 1).next), true, PINNED, ['God speed is still on: its law, given earlier in this chat, still binds.', PINNED_LINE, RULED_LINE], RULED],
+    ['no compaction, rulings', say(OFF, 'god speed', 1).next, true, PINNED, [], RULED],
+    ['on, a live ruling pinned with S1 listed only with it', switchCompacted(say(OFF, 'god speed', 1).next), true, PINNED, ['God speed is still on: its law, given earlier in this chat, still binds.', PINNED_LINE, RULED_LINE], RULED_PINNED],
+  ] as const)('the restate after a compaction lists the sticky and the live rulings: %s', (_name, s, lawFound, sticky, lines, rulings: RulingsLog = RULINGS_EMPTY) => {
     expect(stickyLines(PINNED)).toEqual([PINNED_LINE]);
-    expect(promptContext(s, { text: 'go', isUser: true, now: 3 }, patterns, LAW, lawFound, sticky).context).toEqual(lines);
+    expect(promptContext(s, { text: 'go', isUser: true, now: 3 }, patterns, LAW, lawFound, sticky, rulings).context).toEqual(lines);
   });
 
   it('a compaction while off after god speed ran restates the off line once', () => {

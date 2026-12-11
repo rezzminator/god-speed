@@ -6,7 +6,9 @@ turns it on: their own typed prompt holding the phrase, `/god-speed on` or
 bare `/god-speed` while off, a press on the band above the prompt. The
 model's `god_speed_off` turns it off, and nothing the model reaches turns it
 on; its `god_speed_sticky_add` and `god_speed_sticky_remove` pin and unpin
-items in the sticky pane at the chat's right and never touch the switch. The
+items in the sticky pane at the chat's right, and `god_speed_ruling_add` logs
+each fork it settles alone to the rulings log the pane lists; none touches the
+switch. The
 band shows the state at all times. The same law ships as the standalone
 skill `SKILL.md` for Claude Code, Codex and OpenCode. `README.md` is the
 behavioural spec.
@@ -16,7 +18,7 @@ behavioural spec.
 - `plugins/god-speed/`: everything that installs, and nothing else — the directory scans only this folder, so dev files never go in it; `tests/` there is the exception `claude plugin test` requires.
 - `plugins/god-speed/law/SKILL.md`: the law's one source; the hooks read its body from the plugin root. The repo-root `SKILL.md` is its byte-equal copy for skill-only installs; the plugin has no `skills/` directory.
 - `plugins/god-speed/hooks/god-speed.tsx`: the one hooks module `hooks.json` loads, a thin adapter over `plugins/god-speed/src/`.
-- `plugins/god-speed/src/`: every decision, pure and unit-tested — `phrase`, `switch`, `sticky`, `context`, `band`, `color`, `state-file`, `options`, `plugin-log`, `version`, `command`, `skill-listing`; root `tests/` holds one vitest file per concern.
+- `plugins/god-speed/src/`: every decision, pure and unit-tested — `phrase`, `switch`, `sticky`, `rulings`, `context`, `band`, `color`, `state-file`, `options`, `plugin-log`, `version`, `command`, `skill-listing`; root `tests/` holds one vitest file per concern.
 - `plugins/god-speed/contract.d.ts`: the switch and the sticky the host keeps with the transcript, declared for `$.state`; `plugin.json` names it in `types`, `plugins/god-speed/src/switch.ts` takes its types from it, and it imports nothing.
 - `plugins/god-speed/tests/`: the function-hook tests on the `claude plugin test` kit.
 - `plugins/god-speed/libexec/doctor`: reads the plugin log and prints one line per check.
@@ -39,7 +41,7 @@ behavioural spec.
 - The switch and the sticky are each written only by a literal `$.state.set({ plugin: 'god-speed', key: '{switch|sticky}' }, …, { …, lasts: 'transcript' })` in the hooks module: the host keeps no value written any other way.
 - The law reaches the model as context on a main-chat prompt or a main-chat tool result, never through the system prompt (it would rewrite the prompt cache) and never to a sub-agent; a Skill call naming god-speed is refused.
 - A `/god-speed` name another owner holds never fails the start: `command.run` answers it, `command.describe` gives its menu line, and `prompt.attachment` always removes the `god-speed` entry from the model's skill listing for the main chat and every sub-agent.
-- No option, variable or file starts a chat with god speed on: a new session and `/clear` start `OFF`, a stored value that does not parse reads `OFF`, and the state file is written, never read back.
+- No option, variable or file starts a chat with god speed on: a new session and `/clear` start `OFF`, a stored value that does not parse reads `OFF`, and the state file is written, never read back; `rulings.{session}.jsonl` beside it, the one file the plugin writes and reads back, holds no switch state.
 - The plugin sends nothing anywhere: no install count, no auto-update, no telemetry.
 - Standalone, per Professor's `plugins/CLAUDE.md` § Standalone: no Professor path, agent or wording in the plugin's code or a file it writes; credit only in the README and manifest. `npm run check:structure` fails `professor` or `pfm` in `plugins/god-speed/{hooks,src}/`.
 - A law edit goes to `plugins/god-speed/law/SKILL.md`, bumps its frontmatter `version:` (the skill's own, apart from the plugin's), then `cp plugins/god-speed/law/SKILL.md SKILL.md`; `make check` fails while the two differ.
