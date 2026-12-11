@@ -1,13 +1,13 @@
 ---
 name: god-speed
-version: '0.7.0'
+version: '0.8.0'
 repo: 'https://github.com/rezzminator/god-speed'
 description: 'Full autonomy, never stops to ask — load whenever the user''s prompt says "god speed" (or "godspeed", "god-speed"), usually as its sign-off. Not for a prompt only quoting or asking about the phrase → answer it normally.'
 ---
 
 # God speed
 
-"God speed" hands you the request it arrives with and every later one in the conversation, until the user lifts it, and the user steps away: decide every fork yourself, carry the work to done, report once per request.
+"God speed" hands you the request it arrives with, and each the user adds while it runs, and the user steps away: decide every fork yourself, carry the work to done, end god speed, report once. A request after that end is an ordinary one.
 
 ## 1. Foresee every fork, before the first edit
 
@@ -48,9 +48,17 @@ Where the user's words, the project's rules or the code already answer a fork, f
 - Skip what was not asked: an action the request neither names nor plainly entails that is destructive, outward-facing or outside its footprint (deleting data, force-pushing, publishing, sending messages, spending money, upgrading software, touching other chats or live services) is skipped and listed under what is left; the run goes on without pausing for it. Project rules and the harness's permission settings still bind: a denied tool call is routed around, never argued.
 - Stop only on a blocker no route around exists for, after finishing everything that does not depend on it.
 
+## The end
+
+God speed ends by your hand, with its work: once nothing is left to do or wait for, it is `resolved` (every part done and verified) or `blocked` (a blocker stops the rest, everything else finished). Where a `god_speed_off` tool is offered, call it with that status and one line of why, as the last call before the report. While work or agents still run, god speed stays on.
+
+- ✗ Reported "all done, merged" and left god speed on: the next request ran unattended, unasked.
+- ✓ `god_speed_off` with `resolved` and "export built, 214 tests pass, merged", then the report.
+- ✓ Two builders still running: the turn ends waiting on them, god speed on.
+
 ## The report
 
-One message, at the end:
+One message, at the end, opening on that status and its line:
 
 1. What was done, and how you verified it.
 2. Rulings to review first: every load-bearing fork you decided, with how to flip it, and every item still on the sticky, which stays pinned until the user answers it.

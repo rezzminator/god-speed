@@ -17,7 +17,7 @@ const NEEDLE = 'Decide every fork yourself and carry the work to done; report wh
 const LAW_FILE = `---\nname: god-speed\ndescription: test law\n---\n\n# The law\n\n${NEEDLE}\n`;
 const LAW = `# The law\n\n${NEEDLE}`;
 const SUMMARY = [{ role: 'user', content: [{ type: 'text', text: 'This session is being continued from a previous conversation.' }] }];
-const FRAMING = (how: string) => `God speed is on: the user turned it on ${how}. Its law follows and binds every request until god speed is lifted; do not load the god-speed skill.`;
+const FRAMING = (how: string) => `God speed is on: the user turned it on ${how}. Its law follows and binds until god speed ends; do not load the god-speed skill.`;
 const STATE_FILE = '/home-test/.local/state/god-speed/state.sess-1.json';
 const BAND = { plugin: 'god-speed', component: 'AbovePrompt', requestId: 'band', surface: 'terminal' } as const;
 const bandProps = (bodyColumns: number, isWorking = false) => ({ hasSurvey: false, isCollapsed: false, isWorking, maxRows: 3, bodyColumns, scroll: { offset: 0, bodyRows: 3 }, view: {} });
@@ -175,7 +175,7 @@ describe('god speed', () => {
     await start($);
     expect(await band($)).toEqual([]);
     expect(w.statuses).toEqual([]);
-    expect(w.files.get(STATE_FILE)).toBe('{"version":1,"state":"off","since":null,"by":null,"reason":null}\n');
+    expect(w.files.get(STATE_FILE)).toBe('{"version":1,"state":"off","since":null,"by":null,"status":null,"reason":null}\n');
     expect(w.tools).toEqual(['god_speed_off', 'god_speed_sticky_add', 'god_speed_sticky_remove', 'god_speed_ruling_add']);
     await start($);
     expect(w.registered).toEqual(['god-speed', 'god-speed']);
@@ -187,7 +187,7 @@ describe('god speed', () => {
     await start($);
     expect(await band($)).toEqual([]);
     expect(w.statuses).toEqual(['○ god speed off']);
-    expect(w.files.get(STATE_FILE)).toBe('{"version":1,"state":"off","since":null,"by":null,"reason":null}\n');
+    expect(w.files.get(STATE_FILE)).toBe('{"version":1,"state":"off","since":null,"by":null,"status":null,"reason":null}\n');
     await start($);
     await end($);
     expect(w.registered).toEqual(['god-speed', 'god-speed']);
@@ -244,7 +244,7 @@ describe('god speed', () => {
     await say($, 'fix the tests, godspeed');
     expect(await lastContext(w)).toEqual([FRAMING('with this prompt'), LAW]);
     expect(w.toasts).toEqual(['⚡ God speed on, turned on by you']);
-    expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"on","since":"${new Date(T0).toISOString()}","by":"prompt","reason":null}\n`);
+    expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"on","since":"${new Date(T0).toISOString()}","by":"prompt","status":null,"reason":null}\n`);
     await say($, 'and the docs');
     expect(await lastContext(w)).toBeUndefined();
     expect(w.looks()).toBe(0);
@@ -271,10 +271,10 @@ describe('god speed', () => {
   test('/god-speed on, off, the bare toggle and status, with no model turn', async ($, on) => {
     const w = world(on);
     await start($);
-    expect(await command($, 'on')).toEqual({ text: 'God speed on: the model decides every fork alone until you lift it.', isTextDisplayOnly: true });
+    expect(await command($, 'on')).toEqual({ text: 'God speed on: the model decides every fork alone until the work ends or you lift it.', isTextDisplayOnly: true });
     expect(await command($, 'status')).toEqual({ text: 'God speed is on: for <1m, 0 requests.', isTextDisplayOnly: true });
     expect(await command($, 'off')).toEqual({ text: 'God speed off: the model asks you at forks again.', isTextDisplayOnly: true });
-    expect((await command($, '')).text).toBe('God speed on: the model decides every fork alone until you lift it.');
+    expect((await command($, '')).text).toBe('God speed on: the model decides every fork alone until the work ends or you lift it.');
     expect((await command($, '')).text).toBe('God speed off: the model asks you at forks again.');
     expect(w.toasts).toEqual(['⚡ God speed on, turned on by you', '○ God speed off, lifted by you', '⚡ God speed on, turned on by you', '○ God speed off, lifted by you']);
     expect(w.prompts).toEqual([]);
@@ -308,17 +308,38 @@ describe('god speed', () => {
     expect(await band($, 120)).toEqual(['○ god speed off · lifted by you 3m ago · type god speed or /god-speed on']);
   });
 
-  test('the model lifts it from the main chat; the tool is idempotent while off', { options: { band: 'always' } }, async ($, on) => {
+  test('the model ends it resolved from the main chat: the band keeps the outcome until the next prompt of the user', async ($, on) => {
     const w = world(on);
     await start($);
     await say($, 'god speed');
-    expect(await $.tool.run({ tool: TOOL, reason: 'user said: stop god speed' } as never)).toEqual({ result: 'God speed is off. Ask the user at forks again.', text: 'God speed is off. Ask the user at forks again.', content: [{ type: 'text', text: 'God speed is off. Ask the user at forks again.' }] });
-    expect(w.toasts).toEqual(['⚡ God speed on, turned on by you', '○ God speed off, lifted by the model: user said: stop god speed']);
-    expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"off","since":"${new Date(T0).toISOString()}","by":"model","reason":"user said: stop god speed"}\n`);
-    expect(await band($, 120)).toEqual(['○ god speed off · lifted by the model just now: user said: stop god speed · type god speed or /god-speed on']);
-    expect(await $.tool.run({ tool: TOOL, reason: 'again' } as never)).toEqual({ result: 'God speed is already off; nothing changed.', text: 'God speed is already off; nothing changed.', content: [{ type: 'text', text: 'God speed is already off; nothing changed.' }] });
+    expect(await $.tool.run({ tool: TOOL, reason: 'no status' } as never)).toEqual({ deny: 'god_speed_off needs a status: resolved, blocked, lifted or not-an-order.' });
+    expect((await command($, 'status')).text).toBe('God speed is on: for <1m, 1 request.');
+    expect(await $.tool.run({ tool: TOOL, status: 'resolved', reason: 'export built, 214 tests pass' } as never)).toEqual({ result: 'God speed is off. Write the report now; from the next request on, ask the user at forks again.', text: 'God speed is off. Write the report now; from the next request on, ask the user at forks again.', content: [{ type: 'text', text: 'God speed is off. Write the report now; from the next request on, ask the user at forks again.' }] });
+    expect(w.toasts).toEqual(['⚡ God speed on, turned on by you', '○ God speed off, resolved: export built, 214 tests pass']);
+    expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"off","since":"${new Date(T0).toISOString()}","by":"model","status":"resolved","reason":"export built, 214 tests pass"}\n`);
+    expect(w.rows.filter((r) => r.event === 'off')).toEqual([{ level: 'info', event: 'off', detail: { by: 'model', status: 'resolved', reason: 'export built, 214 tests pass' } }]);
+    await w.clock.advance(13 * 3_600_000 + 60_000);
+    expect(await bandNodes($, 120)).toEqual([{ text: '○ god speed off · resolved 13h 01m ago: export built, 214 tests pass · type god speed or /god-speed on', props: { dimColor: false, color: 'success', wrap: 'truncate' } }]);
+    expect((await command($, 'status')).text).toBe('God speed is off: resolved 13h 01m ago: export built, 214 tests pass');
+    await say($, 'a task finished', 'task-notification');
+    expect((await band($, 120)).length).toBe(1);
     await say($, 'next');
     expect(await lastContext(w)).toBeUndefined();
+    expect(await band($, 120)).toEqual([]);
+  });
+
+  test('the model lifts it on the word of the user; the tool is idempotent while off', { options: { band: 'always' } }, async ($, on) => {
+    const w = world(on);
+    await start($);
+    await say($, 'god speed');
+    expect(await $.tool.run({ tool: TOOL, status: 'lifted', reason: 'user said: stop god speed' } as never)).toEqual({ result: 'God speed is off. Ask the user at forks again.', text: 'God speed is off. Ask the user at forks again.', content: [{ type: 'text', text: 'God speed is off. Ask the user at forks again.' }] });
+    expect(w.toasts).toEqual(['⚡ God speed on, turned on by you', '○ God speed off, lifted on your word: user said: stop god speed']);
+    expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"off","since":"${new Date(T0).toISOString()}","by":"model","status":"lifted","reason":"user said: stop god speed"}\n`);
+    expect(await bandNodes($, 120)).toEqual([{ text: '○ god speed off · lifted on your word just now: user said: stop god speed · type god speed or /god-speed on', props: { dimColor: false, wrap: 'truncate' } }]);
+    expect(await $.tool.run({ tool: TOOL, status: 'lifted', reason: 'again' } as never)).toEqual({ result: 'God speed is already off; nothing changed.', text: 'God speed is already off; nothing changed.', content: [{ type: 'text', text: 'God speed is already off; nothing changed.' }] });
+    await say($, 'next');
+    expect(await lastContext(w)).toBeUndefined();
+    expect(await bandNodes($, 120)).toEqual([{ text: '○ god speed off · type god speed or /god-speed on', props: { dimColor: true, wrap: 'truncate' } }]);
   });
 
   test('a sub-agent is not shown the tool and is refused when it calls it', async ($, on) => {
@@ -327,7 +348,7 @@ describe('god speed', () => {
     await say($, 'god speed');
     expect(await $.tool.offer({ tool: TOOL, provider: { kind: 'plugin', name: 'god-speed' } as never, for: 'list', agentId: 'a1' })).toEqual({ isOffered: false });
     expect(await $.tool.offer({ tool: TOOL, provider: { kind: 'plugin', name: 'god-speed' } as never, for: 'list' })).toEqual({ isOffered: true });
-    expect(await $.tool.run({ tool: TOOL, reason: 'x', agentId: 'a1' } as never)).toEqual({ deny: 'Only the main chat may lift god speed; report the reason to it instead.' });
+    expect(await $.tool.run({ tool: TOOL, status: 'resolved', reason: 'x', agentId: 'a1' } as never)).toEqual({ deny: 'Only the main chat may end god speed; report the reason to it instead.' });
     expect((await command($, 'status')).text).toBe('God speed is on: for <1m, 1 request.');
   });
 
@@ -365,7 +386,7 @@ describe('god speed', () => {
     expect(await lastContext(w)).toEqual(['God speed is off: the user lifted it with /god-speed off. Ask the user at forks again.']);
     await command($, 'on');
     await say($, 'two');
-    expect(await lastContext(w)).toEqual(['God speed is on again: the user turned it on with /god-speed on. Its law, given earlier in this chat, binds every request until god speed is lifted.']);
+    expect(await lastContext(w)).toEqual(['God speed is on again: the user turned it on with /god-speed on. Its law, given earlier in this chat, binds until god speed ends.']);
     await command($, 'off');
     await command($, 'on');
     await say($, 'three');
@@ -415,7 +436,7 @@ describe('god speed', () => {
     await say($, 'god speed');
     expect(await lastContext(w)).toEqual([FRAMING('with this prompt'), LAW]);
     expect(w.looks()).toBe(1);
-    await $.tool.run({ tool: TOOL, reason: 'user said stop' } as never);
+    await $.tool.run({ tool: TOOL, status: 'lifted', reason: 'user said stop' } as never);
     await $.classic.SessionStart({ source: 'compact' });
     expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual({ result: 'output: god speed', context: ['God speed is off. Ask the user at forks.'] });
     await say($, 'one');
@@ -538,9 +559,9 @@ describe('god speed', () => {
     expect(await $.tool.run({ tool: ADD, kind: 'question', text: 'x', agentId: 'a1' } as never)).toEqual(refusal);
     await $.tool.run({ tool: ADD, kind: 'question', text: 'Which port?' } as never);
     expect(await $.tool.run({ tool: REMOVE, id: 1, outcome: 'x', agentId: 'a1' } as never)).toEqual(refusal);
-    await $.tool.run({ tool: TOOL, reason: 'user said stop' } as never);
+    await $.tool.run({ tool: TOOL, status: 'lifted', reason: 'user said stop' } as never);
     expect([await offered($, ADD), await offered($, REMOVE)]).toEqual([true, true]);
-    expect(await band($, 120)).toEqual([]);
+    expect(await band($, 120)).toEqual(['○ god speed off · lifted on your word just now: user said stop · type god speed or /god-speed on']);
     expect((await $.tool.run({ tool: REMOVE, id: 1, outcome: 'user said 8080' } as never)).result).toBe('Took S1 off; the sticky is empty.');
     expect([await offered($, ADD), await offered($, REMOVE)]).toEqual([false, false]);
   });

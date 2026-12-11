@@ -1,5 +1,5 @@
 import type { GodSpeed, Who } from './switch';
-import { switchOn } from './switch';
+import { switchAnswered, switchOn } from './switch';
 import { phraseMatches } from './phrase';
 import { RULINGS_EMPTY, rulingLines, type RulingsLog } from './rulings';
 import { STICKY_EMPTY, stickyLines, type GodSpeedSticky } from './sticky';
@@ -22,7 +22,7 @@ function howOn(s: GodSpeed): string {
 
 export function lawLines(s: GodSpeed, law: string, again: boolean): string[] {
   const how = again ? 'earlier in this chat' : howOn(s);
-  return [`God speed is on: the user turned it on ${how}. Its law follows and binds every request until god speed is lifted; do not load the god-speed skill.`, law];
+  return [`God speed is on: the user turned it on ${how}. Its law follows and binds until god speed ends; do not load the god-speed skill.`, law];
 }
 
 export function liftLine(s: GodSpeed): string {
@@ -59,7 +59,7 @@ function switchOwedLines(s: GodSpeed, law: string, lawInContext: boolean): { lin
   if (onOwed(s)) {
     const next: GodSpeed = { ...s, told: 'on', hasLaw: true, restate: false };
     if (!lawInContext) return { lines: lawLines(s, law, s.told === 'on'), next };
-    if (s.told !== 'on') return { lines: [`God speed is on again: the user turned it on ${howOn(s)}. Its law, given earlier in this chat, binds every request until god speed is lifted.`], next };
+    if (s.told !== 'on') return { lines: [`God speed is on again: the user turned it on ${howOn(s)}. Its law, given earlier in this chat, binds until god speed ends.`], next };
     return { lines: ['God speed is still on: its law, given earlier in this chat, still binds.'], next };
   }
   if (!s.isOn && s.told === 'on') return { lines: [liftLine(s)], next: { ...s, told: 'off', restate: false } };
@@ -67,11 +67,12 @@ function switchOwedLines(s: GodSpeed, law: string, lawInContext: boolean): { lin
   return { lines: [], next: s };
 }
 
-/** A main-chat prompt's effect on the switch: the user's own typed prompt (`isUser`) holding the phrase turns it on, and counts while on. */
+/** A main-chat prompt's effect on the switch: the user's own typed prompt (`isUser`) holding the phrase turns it on, counts while on, and off reads the model's outcome. */
 export function promptSwitch(s: GodSpeed, prompt: { text: string; isUser: boolean; now: number }, patterns: readonly RegExp[]): GodSpeed {
   let next = s;
   if (!s.isOn && prompt.isUser && phraseMatches(prompt.text, patterns)) next = switchOn(s, 'prompt', prompt.now);
   if (next.isOn && prompt.isUser) next = { ...next, requests: next.requests + 1 };
+  if (!next.isOn && prompt.isUser) next = switchAnswered(next);
   return next;
 }
 

@@ -1,28 +1,33 @@
-// The switch: god speed on or off for one chat, who changed it last and why, and what the model last read about it
-// (`told`, `hasLaw`, `restate`). Every transition is here; the adapter only stores the value ($.state, kept with the
+// The switch: god speed on or off for one chat, who changed it last and why, how the model ended it (`status`,
+// `reason`, `isUnread`), and what the model last read about it (`told`, `hasLaw`, `restate`). Every transition is here; the adapter only stores the value ($.state, kept with the
 // transcript).
 
-import type { GodSpeed, GodSpeedTold, GodSpeedWho } from '../contract';
+import type { GodSpeed, GodSpeedStatus, GodSpeedTold, GodSpeedWho } from '../contract';
 
 export type { GodSpeed };
 export type Who = GodSpeedWho;
 export type Told = GodSpeedTold;
+export type Status = GodSpeedStatus;
 
-export const OFF: GodSpeed = { isOn: false, since: null, by: null, reason: null, requests: 0, told: null, hasLaw: false, restate: false };
+export const OFF: GodSpeed = { isOn: false, since: null, by: null, reason: null, status: null, isUnread: false, requests: 0, told: null, hasLaw: false, restate: false };
+
+/** Every way the model ends god speed, in the order its tool names them. */
+export const STATUSES = ['resolved', 'blocked', 'lifted', 'not-an-order'] as const satisfies readonly Status[];
 
 const WHO: readonly unknown[] = ['prompt', 'command', 'band', 'model', null];
 const TOLD: readonly unknown[] = ['on', 'off', null];
 /** The shape before `told`: the line still owed. */
 const OLD_DUE: readonly unknown[] = ['law', 'law-again', 'lift', null];
 
-/** A stored value as the switch, or OFF when it is absent or not one: a bad value never reads as on. */
+/** A stored value as the switch, or OFF when it is absent or not one: a bad value never reads as on. A value stored before `status` and `isUnread` existed reads them as null and false. */
 export function switchRead(value: unknown): GodSpeed {
   if (typeof value !== 'object' || value === null) return OFF;
   const v = value as Record<string, unknown>;
   const ok = typeof v.isOn === 'boolean' && (v.since === null || typeof v.since === 'number') && WHO.includes(v.by)
     && (v.reason === null || typeof v.reason === 'string') && typeof v.requests === 'number';
-  if (!ok) return OFF;
-  const base = { isOn: v.isOn as boolean, since: v.since as number | null, by: v.by as Who | null, reason: v.reason as string | null, requests: v.requests as number };
+  const status = v.status ?? null, isUnread = v.isUnread ?? false;
+  if (!ok || !(status === null || (STATUSES as readonly unknown[]).includes(status)) || typeof isUnread !== 'boolean') return OFF;
+  const base = { isOn: v.isOn as boolean, since: v.since as number | null, by: v.by as Who | null, reason: v.reason as string | null, status: status as Status | null, isUnread, requests: v.requests as number };
   if (TOLD.includes(v.told) && (v.hasLaw === null || typeof v.hasLaw === 'boolean') && typeof v.restate === 'boolean') {
     return { ...base, told: v.told as Told, hasLaw: v.hasLaw as boolean | null, restate: v.restate as boolean };
   }
@@ -39,14 +44,22 @@ function switchReadOldDue(isOn: boolean, since: number | null, due: unknown): { 
 /** On by one of the user's three doors. Already on: unchanged. What the model was told stays: the line owed follows from it. */
 export function switchOn(s: GodSpeed, by: Exclude<Who, 'model'>, now: number): GodSpeed {
   if (s.isOn) return s;
-  return { ...s, isOn: true, since: now, by, reason: null, requests: 0 };
+  return { ...s, isOn: true, since: now, by, reason: null, status: null, isUnread: false, requests: 0 };
 }
 
-/** Off by the user or the model. The model's tool answer already tells it, so only a user's lift leaves a line owed. */
-export function switchOff(s: GodSpeed, by: Who, now: number, reason: string | null = null): GodSpeed {
+/**
+ * Off by the user or the model. The model's tool answer already tells it, so only a user's lift leaves a line owed;
+ * the model's end stays unread until the user's next prompt.
+ */
+export function switchOff(s: GodSpeed, by: Who, now: number, reason: string | null = null, status: Status | null = null): GodSpeed {
   if (!s.isOn) return s;
-  const off: GodSpeed = { ...s, isOn: false, since: now, by, reason, requests: s.requests };
+  const off: GodSpeed = { ...s, isOn: false, since: now, by, reason, status, isUnread: by === 'model', requests: s.requests };
   return by === 'model' ? { ...off, told: 'off', restate: false } : off;
+}
+
+/** The user's own prompt after the model's end: its outcome is read and leaves the band. */
+export function switchAnswered(s: GodSpeed): GodSpeed {
+  return s.isUnread ? { ...s, isUnread: false } : s;
 }
 
 /** After a main-chat compaction: whether the law survived the summary is unknown, and a chat told anything is told again. */
@@ -56,13 +69,21 @@ export function switchCompacted(s: GodSpeed): GodSpeed {
 
 export const REASON_MAX = 200;
 
-/** The tool's answer: a sub-agent and a missing reason are refused; off is idempotent. */
-export function toolLift(s: GodSpeed, call: { agentId?: string; reason: unknown; now: number }): { deny: string } | { text: string; next: GodSpeed } {
-  if (call.agentId !== undefined) return { deny: 'Only the main chat may lift god speed; report the reason to it instead.' };
+/**
+ * The tool's answer: a sub-agent, an unknown status and a missing reason are refused; off is idempotent. An end with the
+ * work done or blocked is followed by the report, so its answer asks for it.
+ */
+export function toolLift(s: GodSpeed, call: { agentId?: string; status: unknown; reason: unknown; now: number }): { deny: string } | { text: string; next: GodSpeed } {
+  if (call.agentId !== undefined) return { deny: 'Only the main chat may end god speed; report the reason to it instead.' };
+  const status = STATUSES.find((known) => known === call.status);
+  if (status === undefined) return { deny: `god_speed_off needs a status: ${STATUSES.slice(0, -1).join(', ')} or ${STATUSES[STATUSES.length - 1]}.` };
   const reason = typeof call.reason === 'string' ? call.reason.trim() : '';
-  if (reason === '') return { deny: 'god_speed_off needs a reason: what the user said, or why the phrase was no order.' };
+  if (reason === '') return { deny: 'god_speed_off needs a reason: the one line the user reads beside the status.' };
   if (!s.isOn) return { text: 'God speed is already off; nothing changed.', next: s };
-  return { text: 'God speed is off. Ask the user at forks again.', next: switchOff(s, 'model', call.now, reason.slice(0, REASON_MAX)) };
+  const text = status === 'resolved' || status === 'blocked'
+    ? 'God speed is off. Write the report now; from the next request on, ask the user at forks again.'
+    : 'God speed is off. Ask the user at forks again.';
+  return { text, next: switchOff(s, 'model', call.now, reason.slice(0, REASON_MAX), status) };
 }
 
 export type CommandVerb = 'on' | 'off' | 'toggle' | 'status';
@@ -87,7 +108,7 @@ export function commandRun(s: GodSpeed, args: string, isUser: boolean, now: numb
   if (wantOn) {
     if (s.isOn) return { text: 'God speed is already on.', next: s };
     if (!isUser) return { text: 'Only the user turns god speed on, by typing /god-speed on.', next: s };
-    return { text: 'God speed on: the model decides every fork alone until you lift it.', next: switchOn(s, 'command', now) };
+    return { text: 'God speed on: the model decides every fork alone until the work ends or you lift it.', next: switchOn(s, 'command', now) };
   }
   if (!s.isOn) return { text: 'God speed is already off.', next: s };
   return { text: 'God speed off: the model asks you at forks again.', next: switchOff(s, 'command', now) };
@@ -105,20 +126,30 @@ export function requestsText(n: number): string {
   return `${n} ${n === 1 ? 'request' : 'requests'}`;
 }
 
+/** `just now`, `12m ago`, `1h 05m ago`: when `since` was. */
+export function agoText(since: number, now: number): string {
+  const duration = durationText(since, now);
+  return duration === '<1m' ? 'just now' : `${duration} ago`;
+}
+
+const END_TEXT: Record<Status, string> = { resolved: 'resolved', blocked: 'blocked', lifted: 'lifted on your word', 'not-an-order': 'no order given' };
+
+/** How god speed went off, as the user reads it: the model's status, or who lifted it. */
+export function endText(s: GodSpeed): string {
+  if (s.by !== 'model') return 'lifted by you';
+  return s.status === null ? 'lifted by the model' : END_TEXT[s.status];
+}
+
+/** The state in one line; off after the model's end, its status, when and its reason in full. */
 export function statusText(s: GodSpeed, now: number): string {
-  if (!s.isOn) return 'God speed is off.';
+  if (!s.isOn) return s.by === 'model' && s.since !== null ? `God speed is off: ${endText(s)} ${agoText(s.since, now)}${s.reason === null ? '' : `: ${s.reason}`}` : 'God speed is off.';
   return `God speed is on: ${s.since === null ? '' : `for ${durationText(s.since, now)}, `}${requestsText(s.requests)}.`;
 }
 
-/** Who did it, as the user reads it. */
-export function whoText(by: Who | null): string {
-  return by === 'model' ? 'the model' : 'you';
-}
-
-/** The toast for a change of state. */
+/** The toast for a change of state; only the user turns god speed on. */
 export function toastText(s: GodSpeed): string {
-  if (s.isOn) return `⚡ God speed on, turned on by ${whoText(s.by)}`;
-  return `○ God speed off, lifted by ${whoText(s.by)}${s.reason === null ? '' : `: ${s.reason}`}`;
+  if (s.isOn) return '⚡ God speed on, turned on by you';
+  return `○ God speed off, ${endText(s)}${s.reason === null ? '' : `: ${s.reason}`}`;
 }
 
 /** The status entry; both states. */

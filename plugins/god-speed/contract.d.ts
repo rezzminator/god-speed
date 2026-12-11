@@ -1,6 +1,9 @@
 /** Who changed the switch: the user's prompt, the user's command, the user's press on the band, or the model's tool. */
 export type GodSpeedWho = 'prompt' | 'command' | 'band' | 'model';
 
+/** How the model ended god speed: its work is done, a blocker stops it, the user lifted it in words, or the phrase was no order. */
+export type GodSpeedStatus = 'resolved' | 'blocked' | 'lifted' | 'not-an-order';
+
 /** What the model last read about the switch in this chat; null before it was told anything. */
 export type GodSpeedTold = 'on' | 'off' | null;
 
@@ -10,8 +13,12 @@ export type GodSpeed = {
   /** Milliseconds since the epoch of the last change; null before the first. */
   since: number | null;
   by: GodSpeedWho | null;
-  /** The model's reason for its lift; null for every other change. */
+  /** The model's one line for its end, read beside `status`; null for every other change. */
   reason: string | null;
+  /** How the model ended god speed; null for every other change, and for an end stored before the status existed. */
+  status: GodSpeedStatus | null;
+  /** The model ended god speed and the user has not prompted since: the band keeps the outcome. */
+  isUnread: boolean;
   /** The user's prompts god speed has carried since it went on. */
   requests: number;
   told: GodSpeedTold;

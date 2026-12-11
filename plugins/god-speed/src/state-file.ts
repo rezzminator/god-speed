@@ -17,7 +17,7 @@ export function stateFilePath(base: string, sessionId: string, home: string | un
   return dot <= 0 ? `${dir}${name}.${safe}` : `${dir}${name.slice(0, dot)}.${safe}${name.slice(dot)}`;
 }
 
-/** The file's one line: state, since when (ISO, null before the first change), who changed it, the model's reason. */
+/** The file's one line: state, since when (ISO, null before the first change), who changed it, the model's status and reason for its end. */
 export function stateFileLine(s: GodSpeed): string {
-  return JSON.stringify({ version: 1, state: s.isOn ? 'on' : 'off', since: s.since === null ? null : new Date(s.since).toISOString(), by: s.by, reason: s.reason }) + '\n';
+  return JSON.stringify({ version: 1, state: s.isOn ? 'on' : 'off', since: s.since === null ? null : new Date(s.since).toISOString(), by: s.by, status: s.status, reason: s.reason }) + '\n';
 }

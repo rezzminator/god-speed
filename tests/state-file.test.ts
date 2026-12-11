@@ -18,9 +18,9 @@ describe('state file', () => {
 
   it('writes one JSON line per change', () => {
     const on = switchOn(OFF, 'command', Date.UTC(2026, 0, 2, 3, 4, 5));
-    expect(stateFileLine(OFF)).toBe('{"version":1,"state":"off","since":null,"by":null,"reason":null}\n');
-    expect(stateFileLine(on)).toBe('{"version":1,"state":"on","since":"2026-01-02T03:04:05.000Z","by":"command","reason":null}\n');
-    expect(stateFileLine(switchOff(on, 'model', Date.UTC(2026, 0, 2, 3, 5)), )).toBe('{"version":1,"state":"off","since":"2026-01-02T03:05:00.000Z","by":"model","reason":null}\n');
-    expect(stateFileLine(switchOff(on, 'model', Date.UTC(2026, 0, 2, 3, 5), 'asked'))).toBe('{"version":1,"state":"off","since":"2026-01-02T03:05:00.000Z","by":"model","reason":"asked"}\n');
+    expect(stateFileLine(OFF)).toBe('{"version":1,"state":"off","since":null,"by":null,"status":null,"reason":null}\n');
+    expect(stateFileLine(on)).toBe('{"version":1,"state":"on","since":"2026-01-02T03:04:05.000Z","by":"command","status":null,"reason":null}\n');
+    expect(stateFileLine(switchOff(on, 'model', Date.UTC(2026, 0, 2, 3, 5)), )).toBe('{"version":1,"state":"off","since":"2026-01-02T03:05:00.000Z","by":"model","status":null,"reason":null}\n');
+    expect(stateFileLine(switchOff(on, 'model', Date.UTC(2026, 0, 2, 3, 5), 'needs the key', 'blocked'))).toBe('{"version":1,"state":"off","since":"2026-01-02T03:05:00.000Z","by":"model","status":"blocked","reason":"needs the key"}\n');
   });
 });

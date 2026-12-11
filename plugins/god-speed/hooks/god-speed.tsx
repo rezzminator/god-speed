@@ -10,12 +10,12 @@ import { skillListingWithout } from '../src/skill-listing';
 import { levelRow, onScreen, pluginLogDir, PluginLogQueue, type FlushResult, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
 import { stateFileLine, stateFilePath } from '../src/state-file';
 import { STICKY_EMPTY, stickyAdd, stickyHeading, stickyIdText, stickyOffered, stickyRead, stickyRemove, type GodSpeedSticky, type GodSpeedStickyItem } from '../src/sticky';
-import { commandRun, OFF, statusEntry, switchCompacted, switchOff, switchOn, switchRead, toastText, toolLift, type GodSpeed } from '../src/switch';
+import { commandRun, OFF, statusEntry, STATUSES, switchCompacted, switchOff, switchOn, switchRead, toastText, toolLift, type GodSpeed } from '../src/switch';
 import { VERSION } from '../src/version';
 
 // Thin adapter: every decision lives in src/. The switch is one $.state value kept with the transcript, so a resume
 // and a compaction bring it back and a new session or /clear starts off. Only the user's typed prompt, the user's
-// /god-speed and the user's press on the band turn it on; the model's god_speed_off turns it off. The sticky is a
+// /god-speed and the user's press on the band turn it on; the model's god_speed_off turns it off, with the outcome the band shows. The sticky is a
 // second $.state value kept the same way: the model's two sticky tools pin and unpin items, drawn in the Sticky pane.
 // The rulings log is a file, not state, so it outlasts a compaction and /clear: one append-only JSON line an entry,
 // per session beside the state file, drawn under the sticky's items.
@@ -39,7 +39,7 @@ const SWITCH = atom({ plugin: 'god-speed', key: 'switch' } as const, OFF);
 const STICKY = atom({ plugin: 'god-speed', key: 'sticky' } as const, STICKY_EMPTY);
 const FRAME = atom({ plugin: 'god-speed', key: 'frame' } as const, 0);
 
-const TOOL_DESCRIPTION = 'Call when the user lifts god speed in words ("stop god speed", "ask me from now on"), or when the prompt that turned it on only quoted or asked about the phrase. Not for a finished request (god speed covers every later request) nor a blocker (report it and stay on); it never turns god speed on. Main chat only: a sub-agent is refused. Example: {"reason": "user said: stop god speed, ask me from now on"}. Answers one line: god speed is off, ask at forks again; when already off it says so and changes nothing; a refusal comes back as an error.';
+const TOOL_DESCRIPTION = 'Ends god speed — call it last, right before the report, once the work god speed carried is done (resolved) or stopped on a blocker with everything else finished (blocked); when the user lifts it in words (lifted); when the prompt that turned it on only quoted or asked about the phrase (not-an-order). Not while work or agents still run; it never turns god speed on. Main chat only: a sub-agent is refused. Example: {"status": "resolved", "reason": "export built, 214 tests pass"}. Answers one line: god speed is off; already off says so and changes nothing; a refusal comes back as an error.';
 
 const STICKY_ADD_DESCRIPTION = 'Under god speed, pin to the sticky (a pane the user reads at the chat\'s right) a question you would have asked the user, or an open thread only the user can close; decide it meanwhile, put that ruling in `ruling`, and keep working. Not for a fork the request or project already answers, nor a status note. Main chat only. Example: {"kind": "question", "text": "Keep the old /export route beside the new one?", "ruling": "kept it behind export.legacy; delete that key to drop it"}. Answers one line with the item\'s number and the count, e.g. "Pinned S3; 3 on the sticky."; a refusal comes back as an error.';
 const STICKY_REMOVE_DESCRIPTION = 'Take an item off the sticky once the user answered it (after applying the answer) or the thread closed; for an item pinned with a ruling, say in `verdict` whether the user kept it or flipped it. Main chat only. Example: {"id": 3, "outcome": "user wants the old route gone: deleted export.legacy", "verdict": "flipped"}. Answers one line with the count left; an id not on the sticky is an error naming the open ids.';
@@ -191,7 +191,7 @@ async function publish(st: State, $: EngineInterface, before: GodSpeed, after: G
   tickerSync(st, $);
   if (before.isOn === after.isOn) return;
   $.ui.toast(toastText(after));
-  plog(st, $, 'info', after.isOn ? 'on' : 'off', toastText(after), 'publish', { by: after.by, reason: after.reason });
+  plog(st, $, 'info', after.isOn ? 'on' : 'off', toastText(after), 'publish', { by: after.by, status: after.status, reason: after.reason });
   await writeStateFile(st, $, after);
 }
 
@@ -382,7 +382,15 @@ export const register: Register = (on, config) => {
         name: TOOL,
         description: TOOL_DESCRIPTION,
         isDeferred: false,
-        inputSchema: { type: 'object', properties: { reason: { type: 'string', maxLength: 200, description: 'What the user said, or why the phrase was no order.' } }, required: ['reason'], additionalProperties: false },
+        inputSchema: {
+          type: 'object',
+          properties: {
+            status: { type: 'string', enum: [...STATUSES], description: 'How god speed ends; the user reads it in the band.' },
+            reason: { type: 'string', maxLength: 200, description: 'One line the user reads beside the status: what was delivered, what blocks it and what that needs, or what the user said.' },
+          },
+          required: ['status', 'reason'],
+          additionalProperties: false,
+        },
       });
       await $.tool.register({
         name: STICKY_ADD,
@@ -487,17 +495,17 @@ export const register: Register = (on, config) => {
 
   on('tool.run', { tool: TOOL_LISTED }, async ($, e) => {
     const now = await $.clock.now();
-    const reason: unknown = e.reason;
+    const status: unknown = e.status, reason: unknown = e.reason;
     let answer: { deny: string } | { text: string } = { deny: 'god-speed: no answer' };
     await change(st, $, (s) => {
-      const out = toolLift(s, { ...(e.agentId === undefined ? {} : { agentId: e.agentId }), reason, now });
+      const out = toolLift(s, { ...(e.agentId === undefined ? {} : { agentId: e.agentId }), status, reason, now });
       answer = out;
       return { next: 'deny' in out ? s : out.next };
     });
     const settled = answer as { deny: string } | { text: string };
     if ('deny' in settled) return { deny: settled.deny };
     return { result: settled.text, content: [{ type: 'text', text: settled.text }] };
-  }).catch(() => ({ deny: 'god-speed: lifting failed; god speed may still be on. Tell the user.' }));
+  }).catch(() => ({ deny: 'god-speed: ending failed; god speed may still be on. Tell the user.' }));
 
   // The ruling tool: shown to the main chat while god speed is on; tool.run refuses everyone else.
   on('tool.offer', { tool: RULING_ADD_LISTED }, async ($, e, next) => (e.agentId === undefined && switchRead(await read($, SWITCH)).isOn ? next(e) : { isOffered: false }))
@@ -620,7 +628,7 @@ export const register: Register = (on, config) => {
       return (
         <Box marginTop={gap} paddingLeft={layout.indent}>
           <Button key="god-speed-on" plain onPress={() => bandPress(st, $, 'on')}>
-            <Text dimColor wrap="truncate">{layout.text}</Text>
+            <Text dimColor={layout.tone === 'dim'} {...(layout.tone === 'success' || layout.tone === 'error' ? { color: layout.tone } : {})} wrap="truncate">{layout.text}</Text>
           </Button>
         </Box>
       );

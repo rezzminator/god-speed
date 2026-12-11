@@ -7,7 +7,7 @@ import { OFF, switchCompacted, switchOff, switchOn, type GodSpeed } from '../plu
 
 const patterns = phrasesCompile([DEFAULT_PHRASE]).patterns;
 const LAW = 'THE LAW';
-const ON_PROMPT = 'God speed is on: the user turned it on with this prompt. Its law follows and binds every request until god speed is lifted; do not load the god-speed skill.';
+const ON_PROMPT = 'God speed is on: the user turned it on with this prompt. Its law follows and binds until god speed ends; do not load the god-speed skill.';
 
 describe('context', () => {
   it('strips the frontmatter from the law', () => {
@@ -19,7 +19,7 @@ describe('context', () => {
 
   it('turns on at the user typed phrase and carries the law once, then nothing', () => {
     const first = say(OFF, 'ship it, god speed', 5);
-    expect(first).toEqual({ next: { isOn: true, since: 5, by: 'prompt', reason: null, requests: 1, told: 'on', hasLaw: true, restate: false }, context: [ON_PROMPT, LAW] });
+    expect(first).toEqual({ next: { isOn: true, since: 5, by: 'prompt', reason: null, status: null, isUnread: false, requests: 1, told: 'on', hasLaw: true, restate: false }, context: [ON_PROMPT, LAW] });
     const second = say(first.next, 'next one', 6);
     expect(second).toEqual({ next: { ...first.next, requests: 2 }, context: [] });
   });
@@ -34,7 +34,7 @@ describe('context', () => {
     ['command', 'with /god-speed on'],
     ['band', 'from the band above the prompt'],
   ] as const)('carries the law after a first on by %s', (by, how) => {
-    expect(say(switchOn(OFF, by, 1), 'go', 2).context).toEqual([`God speed is on: the user turned it on ${how}. Its law follows and binds every request until god speed is lifted; do not load the god-speed skill.`, LAW]);
+    expect(say(switchOn(OFF, by, 1), 'go', 2).context).toEqual([`God speed is on: the user turned it on ${how}. Its law follows and binds until god speed ends; do not load the god-speed skill.`, LAW]);
   });
 
   it.each([
@@ -46,7 +46,7 @@ describe('context', () => {
     expect(first.context).toEqual([line]);
     const quiet = say(first.next, 'hi', 4);
     expect(quiet.context).toEqual([]);
-    expect(say(switchOn(quiet.next, 'band', 5), 'go', 6).context).toEqual(['God speed is on again: the user turned it on from the band above the prompt. Its law, given earlier in this chat, binds every request until god speed is lifted.']);
+    expect(say(switchOn(quiet.next, 'band', 5), 'go', 6).context).toEqual(['God speed is on again: the user turned it on from the band above the prompt. Its law, given earlier in this chat, binds until god speed ends.']);
   });
 
   it('on, off and on again with no delivery between sends nothing; off, on and off too', () => {
@@ -56,13 +56,15 @@ describe('context', () => {
     expect(say(switchOff(switchOn(off, 'band', 4), 'command', 5), 'hi', 6).context).toEqual([]);
   });
 
-  it('a model lift leaves no line for the next prompt', () => {
-    const off = switchOff(say(OFF, 'god speed', 1).next, 'model', 2, 'asked');
-    expect(say(off, 'hi', 3).context).toEqual([]);
+  it("a model end leaves no line for the next prompt, and only the user's prompt reads its outcome", () => {
+    const off = switchOff(say(OFF, 'god speed', 1).next, 'model', 2, 'done', 'resolved');
+    expect(off.isUnread).toBe(true);
+    expect(promptContext(off, { text: 'a task finished', isUser: false, now: 3 }, patterns, LAW, false)).toEqual({ next: off, context: [] });
+    expect(say(off, 'hi', 3)).toEqual({ next: { ...off, isUnread: false }, context: [] });
   });
 
   it.each([
-    ['law gone', false, [`God speed is on: the user turned it on earlier in this chat. Its law follows and binds every request until god speed is lifted; do not load the god-speed skill.`, LAW]],
+    ['law gone', false, [`God speed is on: the user turned it on earlier in this chat. Its law follows and binds until god speed ends; do not load the god-speed skill.`, LAW]],
     ['law still there', true, ['God speed is still on: its law, given earlier in this chat, still binds.']],
   ] as const)('a compaction while on, %s, restates once', (_name, lawFound, lines) => {
     const compacted = switchCompacted(say(OFF, 'god speed', 1).next);
@@ -84,7 +86,7 @@ describe('context', () => {
   const RULED_LINE = 'Rulings you took for the user that still stand; each holds until the user flips it:\n- R1: Kept the 100k window behind compact.window. (flip: delete compact.window)';
   const PINNED_LINE = 'Still on the sticky, waiting on the user; take each off with god_speed_sticky_remove once the user answers it:\n- S1 · question: Keep the old route? (meanwhile: kept behind a flag)';
   it.each([
-    ['on, law gone', switchCompacted(say(OFF, 'god speed', 1).next), false, PINNED, [`God speed is on: the user turned it on earlier in this chat. Its law follows and binds every request until god speed is lifted; do not load the god-speed skill.`, LAW, PINNED_LINE]],
+    ['on, law gone', switchCompacted(say(OFF, 'god speed', 1).next), false, PINNED, [`God speed is on: the user turned it on earlier in this chat. Its law follows and binds until god speed ends; do not load the god-speed skill.`, LAW, PINNED_LINE]],
     ['on, law still there', switchCompacted(say(OFF, 'god speed', 1).next), true, PINNED, ['God speed is still on: its law, given earlier in this chat, still binds.', PINNED_LINE]],
     ['off after a model lift', switchCompacted(switchOff(say(OFF, 'god speed', 1).next, 'model', 2, 'asked')), false, PINNED, ['God speed is off. Ask the user at forks.', PINNED_LINE]],
     ['on, an empty sticky', switchCompacted(say(OFF, 'god speed', 1).next), true, STICKY_EMPTY, ['God speed is still on: its law, given earlier in this chat, still binds.']],
@@ -113,7 +115,7 @@ describe('context', () => {
   it('the hasLaw known wins over a look the adapter made', () => {
     const on = say(OFF, 'god speed', 1).next;
     const off = say(switchOff(on, 'band', 2), 'hi', 3).next;
-    expect(say(switchOn(off, 'band', 4), 'go', 5, false).context).toEqual(['God speed is on again: the user turned it on from the band above the prompt. Its law, given earlier in this chat, binds every request until god speed is lifted.']);
+    expect(say(switchOn(off, 'band', 4), 'go', 5, false).context).toEqual(['God speed is on again: the user turned it on from the band above the prompt. Its law, given earlier in this chat, binds until god speed ends.']);
   });
 
   it.each([
