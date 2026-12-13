@@ -636,12 +636,13 @@ export const register: Register = (on, config) => {
     const fill = st.options.color, ink = inkOn(fill);
     const tone = { strong: { bold: true, color: fill }, plain: { color: fill }, quiet: { color: fill, dimColor: true, italic: true }, sep: { dimColor: true }, success: { bold: true, color: 'success' }, error: { bold: true, color: 'error' } } as const;
     const pill = [
-      <Text key="trail" color={fill} wrap="truncate">{layout.trail}</Text>,
+      <Text key="trail" color={fill} wrap="truncate">{layout.kind === 'outcome' ? layout.trail.replace(/^ /, '') : layout.trail}</Text>,
       ...layout.title.map((piece, i) => <Text key={`t${i}`} bold color={piece.lit ? fill : ink} backgroundColor={piece.lit ? ink : fill} wrap="truncate">{piece.text}</Text>),
       layout.cap ? <Text key="cap" color={fill}>{CAP}</Text> : null,
       ...layout.facts.map((piece, i) => <Text key={`f${i}`} {...tone[piece.tone]} wrap="truncate">{piece.text}</Text>),
     ];
-    // The model's outcome: the pill, pressed like the off row to turn god speed on again.
+    // The model's outcome: the pill, pressed like the off row to turn god speed on again. A plain button draws one cell
+    // before its content, so the trail gives one up and the pill sits where it does while on.
     if (layout.kind === 'outcome') {
       return (
         <Box marginTop={gap}>

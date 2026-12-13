@@ -319,11 +319,11 @@ describe('god speed', () => {
     expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"off","since":"${new Date(T0).toISOString()}","by":"model","status":"resolved","reason":"export built, 214 tests pass"}\n`);
     expect(w.rows.filter((r) => r.event === 'off')).toEqual([{ level: 'info', event: 'off', detail: { by: 'model', status: 'resolved', reason: 'export built, 214 tests pass' } }]);
     await w.clock.advance(13 * 3_600_000 + 60_000);
-    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'off', ' · ', 'resolved 13h 01m ago', ' · ', 'export built, 214 tests pass', ' · ', 'type god speed or /god-speed on']);
+    expect(await band($, 120)).toEqual([' ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'off', ' · ', 'resolved 13h 01m ago', ' · ', 'export built, 214 tests pass', ' · ', 'type god speed or /god-speed on']);
     expect((await bandNodes($, 120)).find((n) => n.text === 'resolved 13h 01m ago')!.props).toEqual({ bold: true, color: 'success', wrap: 'truncate' });
     expect((await command($, 'status')).text).toBe('God speed is off: resolved 13h 01m ago: export built, 214 tests pass');
     await say($, 'a task finished', 'task-notification');
-    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'off', ' · ', 'resolved 13h 01m ago', ' · ', 'export built, 214 tests pass', ' · ', 'type god speed or /god-speed on']);
+    expect(await band($, 120)).toEqual([' ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'off', ' · ', 'resolved 13h 01m ago', ' · ', 'export built, 214 tests pass', ' · ', 'type god speed or /god-speed on']);
     await say($, 'next');
     expect(await lastContext(w)).toBeUndefined();
     expect(await band($, 120)).toEqual([]);
@@ -336,7 +336,7 @@ describe('god speed', () => {
     expect(await $.tool.run({ tool: TOOL, status: 'lifted', reason: 'user said: stop god speed' } as never)).toEqual({ result: 'God speed is off. Ask the user at forks again.', text: 'God speed is off. Ask the user at forks again.', content: [{ type: 'text', text: 'God speed is off. Ask the user at forks again.' }] });
     expect(w.toasts).toEqual(['⚡ God speed on, turned on by you', '○ God speed off, lifted on your word: user said: stop god speed']);
     expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"off","since":"${new Date(T0).toISOString()}","by":"model","status":"lifted","reason":"user said: stop god speed"}\n`);
-    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'off', ' · ', 'lifted on your word just now', ' · ', 'user said: stop god speed', ' · ', 'type god speed or /god-speed on']);
+    expect(await band($, 120)).toEqual([' ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'off', ' · ', 'lifted on your word just now', ' · ', 'user said: stop god speed', ' · ', 'type god speed or /god-speed on']);
     expect(await $.tool.run({ tool: TOOL, status: 'lifted', reason: 'again' } as never)).toEqual({ result: 'God speed is already off; nothing changed.', text: 'God speed is already off; nothing changed.', content: [{ type: 'text', text: 'God speed is already off; nothing changed.' }] });
     await say($, 'next');
     expect(await lastContext(w)).toBeUndefined();
@@ -572,7 +572,7 @@ describe('god speed', () => {
     expect(await $.tool.run({ tool: REMOVE, id: 1, outcome: 'x', agentId: 'a1' } as never)).toEqual(refusal);
     await $.tool.run({ tool: TOOL, status: 'lifted', reason: 'user said stop' } as never);
     expect([await offered($, ADD), await offered($, REMOVE)]).toEqual([true, true]);
-    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'off', ' · ', 'lifted on your word just now', ' · ', 'user said stop', ' · ', 'type god speed or /god-speed on']);
+    expect(await band($, 120)).toEqual([' ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'off', ' · ', 'lifted on your word just now', ' · ', 'user said stop', ' · ', 'type god speed or /god-speed on']);
     expect((await $.tool.run({ tool: REMOVE, id: 1, outcome: 'user said 8080' } as never)).result).toBe('Took S1 off; the sticky is empty.');
     expect([await offered($, ADD), await offered($, REMOVE)]).toEqual([false, false]);
   });
