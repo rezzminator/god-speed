@@ -4,3 +4,8 @@ Thumbs.db
 *~
 .idea/
 .vscode/
+node_modules
+*.log
+.worktrees/
+plugins/god-speed/tsconfig.json
+plugins/god-speed/.claude-plugin/types/

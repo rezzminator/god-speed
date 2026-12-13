@@ -6,9 +6,9 @@
 
 **Claude Code, Codex & OpenCode skill: say "god speed" and the agent never stops to ask: it decides every fork itself, works to the end and reports every decision**
 
-[![version](https://img.shields.io/badge/version-0.5.0-blue)](SKILL.md) [![license: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-SKILL.md-8A2BE2)](SKILL.md) [![dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)](SKILL.md)
+[![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md) [![license: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-SKILL.md-8A2BE2)](SKILL.md) [![dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)](SKILL.md)
 
-[Install](#install-the-skill) · [Use](#use-it) · [Safety](#what-it-may-do) · [Contributing](CONTRIBUTING.md)
+[Plugin](#the-claude-code-plugin) · [Install](#install-the-skill) · [Use](#use-it) · [Safety](#what-it-may-do) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -51,6 +51,64 @@ Say the phrase and, for that request:
 - **No chatter.** There is no interim status and no check-in.
 - **Stops only on a real blocker,** after finishing everything that does not depend on it, and even then it ends on the report, not a question.
 - **One report you can audit:** what was done, how it was verified, the costly forks it decided listed first with how to flip them, every other decision taken for you with its reason, then what is left.
+
+## The Claude Code plugin
+
+The skill lives in the model's context: you cannot see whether it is on, and the model can load it on its own judgment. The `god-speed` plugin for Claude Code makes it a switch per chat that you alone turn on and can always see. It carries the same law, [`plugins/god-speed/law/SKILL.md`](plugins/god-speed/law/SKILL.md), of which the root `SKILL.md` is an exact copy.
+
+- **The band.** While god speed is on, one row above the prompt shows it. The row is in its colour (gold by default, see `color`): `↯ GOD SPEED`, then, while the width allows, how long it has been on, how many of your requests it has carried, a reminder of what it means and a `lift` button; the facts drop from the right as the terminal narrows, and a notch sweeps through the letters while the model works. When the model ends god speed, the same `↯ GOD SPEED` row stays there until your next prompt, reading `off`, the outcome (`resolved` in green, `blocked` in red, `lifted on your word` or `no order given` in the band's colour), how long ago, and the model's one-line reason; a press on it turns god speed on again; otherwise off shows nothing. With `band` set to `always`, off is always one dim row, `○ god speed off`, with how to turn it on and, for ten minutes after your own lift, that you lifted it.
+- **Three ways on, all yours:** type the phrase in your own prompt (`god speed`, `godspeed`, `god-speed`, `gods speed`, `god of speed`, `goddess speed`, any capitalisation); run `/god-speed on`, or bare `/god-speed` while off; or, with `band` set to `always`, click the off row.
+- **Off, by you or the model:** `/god-speed off`, bare `/god-speed` while on, or the band's `lift` button; the model ends it itself once the work is done or blocked, or when you tell it to in words.
+- **The model's tool turns it off only.** `god_speed_off` takes a `status` and a one-line `reason`: `resolved` once the work god speed carried is done and verified, `blocked` when a blocker stops the rest with everything else finished, `lifted` when you lift god speed in words, `not-an-order` when your prompt only quoted or asked about the phrase. The main chat calls it right before its report, never while work or agents still run. No tool, command, skill load, sub-agent, tool result, file or environment variable lets the model turn god speed on.
+- **The sticky.** A question the model would have asked you, or an open thread only you can close, is not left somewhere up a long transcript: under god speed the model decides it meanwhile, pins it with `god_speed_sticky_add` and keeps working. A pane titled `Sticky` opens at the chat's right with the first item, and lists each as `S2 · question`, its text and the model's ruling dimmed beneath, newest last; opened unasked, it shows once the terminal is 144 columns wide (110 for a pane you opened before). Answer in chat: the model applies your answer and takes the item off with `god_speed_sticky_remove`, and the pane closes once the sticky is empty. While god speed is on, the band counts the items (`2 on the sticky`). The sticky is kept with the chat like the switch: a resume reopens the pane, after a compaction the model is told what is still on it, and a new chat or `/clear` starts empty. After a lift the model can still take items off but pins no new ones; sub-agents get neither tool.
+- **The rulings.** Every fork the model settles alone under god speed is logged with `god_speed_ruling_add` (`text`: the ruling in one sentence, `flip`: what you say to reverse it), and a sticky item's ruling is logged with it; taking such an item off, the model records whether you kept the ruling or flipped it. The same pane shows them under the sticky's items in a `Rulings` section, newest first: the time (UTC), the ruling, `flip: …` and its state, `live`, `kept` or `flipped by you`, settled ones dimmed and flipped ones struck through; a ruling pinned with an item still waiting shows only with that item, here and in what the model is told after a compaction; each row is cut to the pane's width, and rulings that do not fit are summed as `+N older — {file}`. The pane stays open while either section holds anything, and the band adds `M rulings (K live)`. The log is a file, append-only and never rewritten: `rulings.{session}.jsonl` in the state file's folder (`~/.local/state/god-speed/` by default, also when `stateFile` is empty), one JSON line an entry, `{"at":"…","id":4,"kind":"ruling","text":"…","flip":"…","sticky":2}` and `{"at":"…","kind":"answer","ruling":4,"verdict":"flipped","outcome":"…"}`; it outlasts a compaction and `/clear`, after a compaction the model is told which rulings still stand, and a line that does not parse is skipped and counted in the plugin log. Only the main chat, while god speed is on, may log a ruling.
+- `/god-speed status` prints the state and, after the model ended god speed, its status, how long ago and its reason in full. The command runs without a model turn.
+- Each change shows a toast: that you turned it on or lifted it, or the model's status and reason.
+- The prompt that turns god speed on carries the law, and later prompts carry nothing more. A lift sends one line, and turning it on again while the law is still in the chat sends one line instead of the law; after a compaction, the first prompt carries the law again only when the summary dropped it. Your system prompt is never touched, so the prompt cache stays warm. Sub-agents receive none of it.
+- God speed starts off in every new chat and after `/clear`, and stays as it was across a plugin reload, a compaction and a resume.
+
+### Install the plugin
+
+```sh
+# 1. Turn on function hooks
+export CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1
+
+# 2. Install
+claude plugin marketplace add rezzminator/god-speed
+claude plugin install god-speed@professor
+```
+
+`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS` also works in the `env` block of `settings.json`. The plugin adds no second skill; if you cloned the standalone skill, see [Beside the standalone skill](#beside-the-standalone-skill).
+
+> **Early access.** This plugin is built on Claude Code's function hooks,
+> an early-access surface that may change between releases. It is tested on
+> Claude Code 2.1.340, the version CI pins: `CLAUDE_CODE_VERSION` in
+> [`.github/workflows/ci.yml`](./.github/workflows/ci.yml).
+
+### Beside the standalone skill
+
+With the [standalone skill](#install-the-skill) also installed, the skill holds the name `/god-speed`, and the plugin takes its place in the same chat:
+
+- `/god-speed` still runs the plugin, and the command menu shows the plugin's line and `[on|off|status]`; the chat starts without an error.
+- The skill leaves the model's skill list, in the main chat and in sub-agents; a Skill call naming it is refused, so only you turn god speed on.
+- `/god-speed status` adds a line saying the skill is installed too.
+
+One difference remains: typed while the model works, `/god-speed` waits for the turn to end, as the plugin cannot make a name it does not own run at once; the band's `lift` button still works at once. Removing the skill's folder (`~/.claude/skills/god-speed`, or wherever you cloned it) is recommended, and makes `/god-speed` immediate again.
+
+### Options
+
+Set them in `/plugin` → god-speed → options, or with the environment variable beside each, which wins:
+
+| Option | Variable | Default | What it does |
+| --- | --- | --- | --- |
+| `phrases` | `GOD_SPEED_PHRASES` | the built-in pattern | Regular expressions, matched case-insensitively against your own typed prompt; any match turns god speed on. They replace the built-in pattern. The variable takes a JSON array or one expression per line. |
+| `band` | `GOD_SPEED_BAND` | `on` | `on`: the band only while god speed is on; `always`: in both states, off as one dim row; `never`: no band. |
+| `color` | `GOD_SPEED_COLOR` | `warning` | The band's colour while god speed is on: a Claude Code theme colour name, which follows your theme, or a hex colour such as `#ffb000`. |
+| `motion` | `GOD_SPEED_MOTION` | on | Off: the band stays still while the model works. |
+| `statusLine` | `GOD_SPEED_STATUS_LINE` | off | On: a status entry reading god speed on or off, beside the band. Claude Code draws its own `⚠` before every plugin's status entry. |
+| `stateFile` | `GOD_SPEED_STATE_FILE` | `~/.local/state/god-speed/state.json` | One JSON line per session for other status lines, the session id inserted before the extension (`state.{session}.json`): `{"version":1,"state":"on","since":"…","by":"prompt","status":null,"reason":null}`. `status` and `reason` are the model's outcome when it ended god speed. Rewritten on each change and never read back. Empty: no file. |
+
+A blank variable counts as unset; a value it cannot read is named in a warning and the default applies. No option, variable or file can start a chat with god speed on. The plugin sends nothing anywhere: no install count, no auto-update, no telemetry.
 
 ## Install the skill
 
@@ -103,7 +161,7 @@ A fork that only shows up mid-run is decided the same way. Smaller calls, such a
 
 ## How the trigger works
 
-The skill's `description` tells the agent to load it whenever your prompt says the phrase. The agent reads the skill's rules and follows them for that request and every later one in the conversation, until you lift it. A prompt that only *talks about* the phrase, such as *"what does 'god speed' mean?"*, is answered normally.
+The skill's `description` tells the agent to load it whenever your prompt says the phrase. The agent reads the skill's rules and follows them for that request and any you add while it runs, then ends god speed with its report; a request after that is an ordinary one. A prompt that only *talks about* the phrase, such as *"what does 'god speed' mean?"*, is answered normally.
 
 Measured on 0.2.0, which still asked costly forks up front, and not re-measured on 0.3.0 or later. On Claude Code 2.1.295 with Sonnet and Opus, the prompt above loaded the skill and asked nothing; the question about the phrase did not load it; a request that changed what an imported constant means asked that one question before the first edit, then ran to the end without another. On Codex CLI 0.161.0 the skill loaded, and Codex decided that same fork itself instead of asking, since its Default-mode instructions prefer assumptions over questions. 0.4.0's rule on attended-run stops was replayed on Claude Code 2.1.330 with Opus: a release gate that stopped on a plugin the user had excluded was decided without a question in 3 of 3 runs, and 0.3.0 also decided it in 3 of 3; the question the rule targets came deep in a long live run, which the replay does not reproduce. 0.5.0's delegation rule was replayed on Claude Code 2.1.330 with Opus: asked to brief a builder sub-agent, 0.4.0 wrote "god speed, decide every fork yourself" into 2 of 2 briefs and 0.5.0 into 0 of 2, whose briefs told the builder to return its questions; all 4 main chats decided the returned question themselves.
 
@@ -121,6 +179,25 @@ Open an [issue](https://github.com/rezzminator/god-speed/issues). The most usefu
 ## Contributing
 
 Pull requests are welcome; read [CONTRIBUTING.md](CONTRIBUTING.md) first. Every line of `SKILL.md` is read on each invocation, so a change should alter the agent's behaviour, not only its wording. Newcomer-sized work is labelled [`good first issue`](https://github.com/rezzminator/god-speed/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+
+## Logs
+
+Errors, warnings and actionable decisions are appended to
+`$PLUGIN_LOG_DIR/god-speed/{errors,warnings,info,debug}.jsonl`; when `PLUGIN_LOG_DIR` is unset, to
+`$HOME/.local/state/god-speed/logs/`. Each row names its event, component and session. Files past 20 MiB move aside to
+`.1` (five generations kept). `plugins/god-speed/libexec/doctor` reads them and prints one line per check. A failing
+log never changes the switch.
+
+## Development
+
+```sh
+npm install
+make check     # unit tests (vitest), function-hook tests (claude plugin test), typecheck, claude plugin validate, structure
+```
+
+To try a checkout in a real session, load it with `claude --plugin-dir plugins/god-speed`. Edit the law in
+`plugins/god-speed/law/SKILL.md`, then copy it to the root: `cp plugins/god-speed/law/SKILL.md SKILL.md`; `make check`
+fails while the two differ. Work lands on `develop`; `main` holds only releases.
 
 ## License
 

@@ -1,0 +1,16 @@
+# Changelog
+
+Every release of god-speed. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `god-speed--v<version>`, with a GitHub release carrying the section below.
+
+## [1.0.0] — 2026-12-13
+
+- feat: the model ends god speed itself, with its work: `god_speed_off` takes a `status` (`resolved`, `blocked`, `lifted`, `not-an-order`) beside its `reason`, and the band keeps that outcome, in the shape of the row it shows while on, until your next prompt; `/god-speed status`, the toast, the state file and the log carry the status.
+- feat: the band's title closes on a fade mirroring the one that opens it.
+- feat: the sticky, a `Sticky` pane at the chat's right where, under god speed, the model pins each question it would have asked and each open thread only you can close, with its ruling meanwhile, and takes it off once you answer; the band counts the items and the law tells the model to pin instead of asking.
+- feat: the rulings log: under god speed the model logs every fork it settles alone with the new `god_speed_ruling_add` tool (`text`, `flip`), a sticky item's ruling is logged with it, and `god_speed_sticky_remove` takes a `verdict` (`kept` or `flipped`) recorded against that ruling; the log is an append-only `rulings.{session}.jsonl` beside the state file that outlasts compaction and `/clear`, the `Sticky` pane shows it in a `Rulings` section under `Needs you`, the band adds `M rulings (K live)`, and the law (0.7.0) tells the model to log each ruling.
+- feat: god-speed is a Claude Code plugin, a per-chat switch only you turn on, by your own typed phrase, `/god-speed`, or a press on the band above the prompt; the band shows its state at all times, the model's one way out is `god_speed_off`, and a Skill call naming god-speed is refused while off. The law stays one file, `plugins/god-speed/law/SKILL.md`, the root `SKILL.md` its byte-equal copy for skill-only installs.
+- feat: the band gets room and a speed trail: a blank row above, a green fade into the title, toned facts and the off row indented.
+- feat: the band's colour is an option: gold by default, a theme colour name or a hex.
+- feat: the model hears about god speed only when it changes; the law enters a chat once.
+- fix: god speed's law comes back after every compaction, and the band hides while off.
+- fix: the outcome row's pill starts in the column the row holds while on.

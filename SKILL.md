@@ -1,13 +1,13 @@
 ---
 name: god-speed
-version: '0.5.0'
+version: '0.8.0'
 repo: 'https://github.com/rezzminator/god-speed'
 description: 'Full autonomy, never stops to ask — load whenever the user''s prompt says "god speed" (or "godspeed", "god-speed"), usually as its sign-off. Not for a prompt only quoting or asking about the phrase → answer it normally.'
 ---
 
 # God speed
 
-"God speed" hands you the request it arrives with and every later one in the conversation, until the user lifts it, and the user steps away: decide every fork yourself, carry the work to done, report once per request.
+"God speed" hands you the request it arrives with, and each the user adds while it runs, and the user steps away: decide every fork yourself, carry the work to done, end god speed, report once. A request after that end is an ordinary one.
 
 ## 1. Foresee every fork, before the first edit
 
@@ -32,6 +32,8 @@ Where the user's words, the project's rules or the code already answer a fork, f
 ## 3. Run unattended
 
 - Never stop to ask: no question to the user, by tool or in text, no check-in, interim status, approval request or "shall I continue?". A question you would ask is a fork to decide; one whose recommended option the request's words already give was never a fork. A question sent beside running work blocks all the same: the user is away.
+- Every load-bearing fork you settle alone is logged as you settle it, the ruling in one sentence and what the user says to reverse it (`god_speed_ruling_add`), so the user finds every decision taken for them in one place.
+- A question you would ask, and an open thread only the user can close, is decided, pinned to the sticky with your ruling (`god_speed_sticky_add`, which logs that ruling too), and the work goes on; once the user answers one, apply the answer and take it off (`god_speed_sticky_remove`), saying whether the user kept or flipped its ruling. Without these tools, both wait for the report.
 - A STOP, "ask the user" or "the user decides" in a command, skill or runbook written for an attended run is a fork: when the request's words answer it or authorize its fix, take that and rerun the step; only a stop needing what the request does not authorize is a blocker.
   - ✗ A release gate refused a plugin the user had excluded, and the agent asked: "You excluded X. How should the release pin X?"
   - ✓ Pinned X at its last release, as the exclusion implies; the ruling leads the report.
@@ -46,12 +48,20 @@ Where the user's words, the project's rules or the code already answer a fork, f
 - Skip what was not asked: an action the request neither names nor plainly entails that is destructive, outward-facing or outside its footprint (deleting data, force-pushing, publishing, sending messages, spending money, upgrading software, touching other chats or live services) is skipped and listed under what is left; the run goes on without pausing for it. Project rules and the harness's permission settings still bind: a denied tool call is routed around, never argued.
 - Stop only on a blocker no route around exists for, after finishing everything that does not depend on it.
 
+## The end
+
+God speed ends by your hand, with its work: once nothing is left to do or wait for, it is `resolved` (every part done and verified) or `blocked` (a blocker stops the rest, everything else finished). Where a `god_speed_off` tool is offered, call it with that status and one line of why, as the last call before the report. While work or agents still run, god speed stays on.
+
+- ✗ Reported "all done, merged" and left god speed on: the next request ran unattended, unasked.
+- ✓ `god_speed_off` with `resolved` and "export built, 214 tests pass, merged", then the report.
+- ✓ Two builders still running: the turn ends waiting on them, god speed on.
+
 ## The report
 
-One message, at the end:
+One message, at the end, opening on that status and its line:
 
 1. What was done, and how you verified it.
-2. Rulings to review first: every load-bearing fork you decided, with how to flip it.
+2. Rulings to review first: every load-bearing fork you decided, with how to flip it, and every item still on the sticky, which stays pinned until the user answers it.
 3. Every other decision you took, each with its one-line reason, so any of them can be overturned.
 4. What is left: each action skipped because the request did not ask for it, and any blocker, with why and what it needs from the user.
 
