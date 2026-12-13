@@ -248,7 +248,7 @@ describe('god speed', () => {
     await say($, 'and the docs');
     expect(await lastContext(w)).toBeUndefined();
     expect(w.looks()).toBe(0);
-    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '2 requests', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
+    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'on <1m', ' · ', '2 requests', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
   });
 
   test('the bridge (Remote Control) user counts too', async ($, on) => {
@@ -300,7 +300,7 @@ describe('god speed', () => {
     const w = world(on);
     await start($);
     await press($, 'god-speed-on');
-    expect(await band($, 60)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '0 requests', '  ', '[lift]']);
+    expect(await band($, 60)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'on <1m', ' · ', '0 requests', '  ', '[lift]']);
     await say($, 'go');
     expect(await lastContext(w)).toEqual([FRAMING('from the band above the prompt'), LAW]);
     await press($, 'god-speed-lift');
@@ -319,10 +319,11 @@ describe('god speed', () => {
     expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"off","since":"${new Date(T0).toISOString()}","by":"model","status":"resolved","reason":"export built, 214 tests pass"}\n`);
     expect(w.rows.filter((r) => r.event === 'off')).toEqual([{ level: 'info', event: 'off', detail: { by: 'model', status: 'resolved', reason: 'export built, 214 tests pass' } }]);
     await w.clock.advance(13 * 3_600_000 + 60_000);
-    expect(await bandNodes($, 120)).toEqual([{ text: '○ god speed off · resolved 13h 01m ago: export built, 214 tests pass · type god speed or /god-speed on', props: { dimColor: false, color: 'success', wrap: 'truncate' } }]);
+    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'off', ' · ', 'resolved 13h 01m ago', ' · ', 'export built, 214 tests pass', ' · ', 'type god speed or /god-speed on']);
+    expect((await bandNodes($, 120)).find((n) => n.text === 'resolved 13h 01m ago')!.props).toEqual({ bold: true, color: 'success', wrap: 'truncate' });
     expect((await command($, 'status')).text).toBe('God speed is off: resolved 13h 01m ago: export built, 214 tests pass');
     await say($, 'a task finished', 'task-notification');
-    expect((await band($, 120)).length).toBe(1);
+    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'off', ' · ', 'resolved 13h 01m ago', ' · ', 'export built, 214 tests pass', ' · ', 'type god speed or /god-speed on']);
     await say($, 'next');
     expect(await lastContext(w)).toBeUndefined();
     expect(await band($, 120)).toEqual([]);
@@ -335,11 +336,21 @@ describe('god speed', () => {
     expect(await $.tool.run({ tool: TOOL, status: 'lifted', reason: 'user said: stop god speed' } as never)).toEqual({ result: 'God speed is off. Ask the user at forks again.', text: 'God speed is off. Ask the user at forks again.', content: [{ type: 'text', text: 'God speed is off. Ask the user at forks again.' }] });
     expect(w.toasts).toEqual(['⚡ God speed on, turned on by you', '○ God speed off, lifted on your word: user said: stop god speed']);
     expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"off","since":"${new Date(T0).toISOString()}","by":"model","status":"lifted","reason":"user said: stop god speed"}\n`);
-    expect(await bandNodes($, 120)).toEqual([{ text: '○ god speed off · lifted on your word just now: user said: stop god speed · type god speed or /god-speed on', props: { dimColor: false, wrap: 'truncate' } }]);
+    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'off', ' · ', 'lifted on your word just now', ' · ', 'user said: stop god speed', ' · ', 'type god speed or /god-speed on']);
     expect(await $.tool.run({ tool: TOOL, status: 'lifted', reason: 'again' } as never)).toEqual({ result: 'God speed is already off; nothing changed.', text: 'God speed is already off; nothing changed.', content: [{ type: 'text', text: 'God speed is already off; nothing changed.' }] });
     await say($, 'next');
     expect(await lastContext(w)).toBeUndefined();
     expect(await bandNodes($, 120)).toEqual([{ text: '○ god speed off · type god speed or /god-speed on', props: { dimColor: true, wrap: 'truncate' } }]);
+  });
+
+  test('a press on the outcome of the model turns god speed on again', async ($, on) => {
+    world(on);
+    await start($);
+    await say($, 'god speed');
+    await $.tool.run({ tool: TOOL, status: 'blocked', reason: 'needs the signing key' } as never);
+    expect((await bandNodes($, 120)).find((n) => n.text === 'blocked just now')!.props).toEqual({ bold: true, color: 'error', wrap: 'truncate' });
+    await press($, 'god-speed-on');
+    expect(await band($, 60)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'on <1m', ' · ', '0 requests', '  ', '[lift]']);
   });
 
   test('a sub-agent is not shown the tool and is refused when it calls it', async ($, on) => {
@@ -462,7 +473,7 @@ describe('god speed', () => {
     await command($, 'on');
     await $.turn.start({ text: 'x', turnId: 't1' });
     await w.clock.advance(150 * 4);
-    expect(await band($, 120, true)).toEqual(['  ░▒▓', ' ', '↯ G', 'OD SPEED ', '▌', ' ', 'on <1m', ' · ', '0 requests', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
+    expect(await band($, 120, true)).toEqual(['  ░▒▓', ' ', '↯ G', 'OD SPEED ', '▓▒░', ' ', 'on <1m', ' · ', '0 requests', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
   });
 
   test('the band is warning gold by default, ink on the title', async ($, on) => {
@@ -473,7 +484,7 @@ describe('god speed', () => {
     const by = (text: string) => nodes.find((n) => n.text === text)!.props;
     expect(by('  ░▒▓').color).toBe('warning');
     expect(by(' ↯ GOD SPEED ')).toMatchObject({ bold: true, color: 'inverseText', backgroundColor: 'warning' });
-    expect(by('▌').color).toBe('warning');
+    expect(by('▓▒░').color).toBe('warning');
     expect([by('on <1m').color, by('0 requests').color, by('decides every fork, never asks').color]).toEqual(['warning', 'warning', 'warning']);
   });
 
@@ -483,7 +494,7 @@ describe('god speed', () => {
     await command($, 'on');
     let nodes = await bandNodes($, 120);
     expect(nodes.find((n) => n.text === ' ↯ GOD SPEED ')!.props).toMatchObject({ color: '#000000', backgroundColor: '#ffbb00' });
-    expect(nodes.find((n) => n.text === '▌')!.props.color).toBe('#ffbb00');
+    expect(nodes.find((n) => n.text === '▓▒░')!.props.color).toBe('#ffbb00');
     await $.turn.start({ text: 'x', turnId: 't1' });
     await w.clock.advance(150 * 4);
     nodes = await bandNodes($, 120, true);
@@ -508,7 +519,7 @@ describe('god speed', () => {
     expect((await $.tool.run({ tool: ADD, kind: 'thread', text: 'The signing key is missing.' } as never)).result).toBe('Pinned S2; 2 on the sticky.');
     expect(w.paneLog).toEqual(['open sticky Sticky']);
     expect(await pane($)).toEqual(['Needs you', 'S1 · question', 'Keep the old route?', 'kept it behind a flag (dim)', 'S2 · thread', 'The signing key is missing.']);
-    expect(await band($, 140)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '2 on the sticky', ' · ', '1 ruling (1 live)', ' · ', '1 request', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
+    expect(await band($, 140)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'on <1m', ' · ', '2 on the sticky', ' · ', '1 ruling (1 live)', ' · ', '1 request', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
     expect(await $.tool.run({ tool: REMOVE, id: 7, outcome: 'x' } as never)).toEqual({ deny: 'S7 is not on the sticky; open: S1, S2.' });
     expect(await $.tool.run({ tool: REMOVE, id: 1, outcome: 'x' } as never)).toEqual({ deny: 'S1 carried a ruling: say whether the user kept it or flipped it, verdict "kept" or "flipped".' });
     expect((await $.tool.run({ tool: REMOVE, id: 1, outcome: 'user said drop it: removed the route', verdict: 'flipped' } as never)).result).toBe('Took S1 off; 1 on the sticky. R1 flipped by the user.');
@@ -521,7 +532,7 @@ describe('god speed', () => {
       `{"at":"${AT0}","id":2,"kind":"ruling","text":"Port 8080.","flip":"set PORT"}`,
     ].join('\n') + '\n');
     expect(await pane($)).toEqual(['Needs you', 'Nothing waits on you. (dim)', 'Rulings', '08:00Z R2 live · Port 8080.', '  flip: set PORT (dim)', '08:00Z R1 flipped by you · kept it behi… (dim) (struck)', '  flip: answer S1 on the sticky (dim)']);
-    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▌', ' ', 'on <1m', ' · ', '2 rulings (1 live)', ' · ', '1 request', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
+    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'on <1m', ' · ', '2 rulings (1 live)', ' · ', '1 request', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
     expect((await $.tool.run({ tool: ADD, kind: 'question', text: 'Rename it?', ruling: 'kept the name' } as never)).result).toBe('Pinned S3; 1 on the sticky. Logged its ruling as R3.');
     expect(await pane($)).toEqual(['Needs you', 'S3 · question', 'Rename it?', 'kept the name (dim)', 'Rulings', '08:00Z R2 live · Port 8080.', '  flip: set PORT (dim)', '08:00Z R1 flipped by you · kept it behi… (dim) (struck)', '  flip: answer S1 on the sticky (dim)']);
     expect((await $.tool.run({ tool: REMOVE, id: 3, outcome: 'user agreed', verdict: 'kept' } as never)).result).toBe('Took S3 off; the sticky is empty. R3 kept.');
@@ -561,7 +572,7 @@ describe('god speed', () => {
     expect(await $.tool.run({ tool: REMOVE, id: 1, outcome: 'x', agentId: 'a1' } as never)).toEqual(refusal);
     await $.tool.run({ tool: TOOL, status: 'lifted', reason: 'user said stop' } as never);
     expect([await offered($, ADD), await offered($, REMOVE)]).toEqual([true, true]);
-    expect(await band($, 120)).toEqual(['○ god speed off · lifted on your word just now: user said stop · type god speed or /god-speed on']);
+    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'off', ' · ', 'lifted on your word just now', ' · ', 'user said stop', ' · ', 'type god speed or /god-speed on']);
     expect((await $.tool.run({ tool: REMOVE, id: 1, outcome: 'user said 8080' } as never)).result).toBe('Took S1 off; the sticky is empty.');
     expect([await offered($, ADD), await offered($, REMOVE)]).toEqual([false, false]);
   });

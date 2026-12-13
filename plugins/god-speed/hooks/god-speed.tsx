@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, Register, Timer } from 'claude-code';
-import { bandLayout, LIFT_LABEL } from '../src/band';
+import { bandLayout, CAP, LIFT_LABEL } from '../src/band';
 import { inkOn } from '../src/color';
 import { COMMAND_SPEC, commandHolder } from '../src/command';
 import { lawBody, lawLookNeeded, lawNeedle, lineOwed, messagesHoldText, owedLines, promptContext, promptSwitch, skillNamesGodSpeed, skillRefusal } from '../src/context';
@@ -628,19 +628,32 @@ export const register: Register = (on, config) => {
       return (
         <Box marginTop={gap} paddingLeft={layout.indent}>
           <Button key="god-speed-on" plain onPress={() => bandPress(st, $, 'on')}>
-            <Text dimColor={layout.tone === 'dim'} {...(layout.tone === 'success' || layout.tone === 'error' ? { color: layout.tone } : {})} wrap="truncate">{layout.text}</Text>
+            <Text dimColor wrap="truncate">{layout.text}</Text>
           </Button>
         </Box>
       );
     }
     const fill = st.options.color, ink = inkOn(fill);
-    const tone = { strong: { bold: true, color: fill }, plain: { color: fill }, quiet: { color: fill, dimColor: true, italic: true }, sep: { dimColor: true } } as const;
+    const tone = { strong: { bold: true, color: fill }, plain: { color: fill }, quiet: { color: fill, dimColor: true, italic: true }, sep: { dimColor: true }, success: { bold: true, color: 'success' }, error: { bold: true, color: 'error' } } as const;
+    const pill = [
+      <Text key="trail" color={fill} wrap="truncate">{layout.trail}</Text>,
+      ...layout.title.map((piece, i) => <Text key={`t${i}`} bold color={piece.lit ? fill : ink} backgroundColor={piece.lit ? ink : fill} wrap="truncate">{piece.text}</Text>),
+      layout.cap ? <Text key="cap" color={fill}>{CAP}</Text> : null,
+      ...layout.facts.map((piece, i) => <Text key={`f${i}`} {...tone[piece.tone]} wrap="truncate">{piece.text}</Text>),
+    ];
+    // The model's outcome: the pill, pressed like the off row to turn god speed on again.
+    if (layout.kind === 'outcome') {
+      return (
+        <Box marginTop={gap}>
+          <Button key="god-speed-on" plain onPress={() => bandPress(st, $, 'on')}>
+            <Box flexDirection="row">{pill}</Box>
+          </Button>
+        </Box>
+      );
+    }
     return (
       <Box flexDirection="row" marginTop={gap}>
-        <Text key="trail" color={fill} wrap="truncate">{layout.trail}</Text>
-        {layout.title.map((piece, i) => <Text key={`t${i}`} bold color={piece.lit ? fill : ink} backgroundColor={piece.lit ? ink : fill} wrap="truncate">{piece.text}</Text>)}
-        {layout.cap ? <Text key="cap" color={fill}>▌</Text> : null}
-        {layout.facts.map((piece, i) => <Text key={`f${i}`} {...tone[piece.tone]} wrap="truncate">{piece.text}</Text>)}
+        {pill}
         {layout.lift ? <Text key="lift-gap">{'  '}</Text> : null}
         {layout.lift ? <Button key="god-speed-lift" label={LIFT_LABEL} onPress={() => bandPress(st, $, 'off')} /> : null}
       </Box>
