@@ -75,15 +75,15 @@ describe('context', () => {
 
   const PINNED: GodSpeedSticky = { next: 2, items: [{ id: 1, kind: 'question', text: 'Keep the old route?', ruling: 'kept behind a flag', at: 1 }] };
   const RULED = rulingsParse([
-    '{"at":"2026-12-12T10:04:00Z","id":1,"kind":"ruling","text":"Kept the 100k window behind compact.window.","flip":"delete compact.window"}',
-    '{"at":"2026-12-12T10:05:00Z","id":2,"kind":"ruling","text":"Dropped the legacy route.","flip":"answer S1 on the sticky","sticky":1}',
+    '{"at":"2026-12-12T10:04:00Z","id":1,"kind":"ruling","name":"Window fallback","text":"Kept the 100k window behind compact.window."}',
+    '{"at":"2026-12-12T10:05:00Z","id":2,"kind":"ruling","name":"Legacy route","text":"Dropped the legacy route.","sticky":1}',
     '{"at":"2026-12-12T10:09:00Z","kind":"answer","ruling":2,"verdict":"kept","outcome":"user agreed"}',
   ].join('\n'));
   const RULED_PINNED = rulingsParse([
-    '{"at":"2026-12-12T10:04:00Z","id":1,"kind":"ruling","text":"Kept the 100k window behind compact.window.","flip":"delete compact.window"}',
-    '{"at":"2026-12-12T10:05:00Z","id":2,"kind":"ruling","text":"kept behind a flag","flip":"answer S1 on the sticky","sticky":1}',
+    '{"at":"2026-12-12T10:04:00Z","id":1,"kind":"ruling","name":"Window fallback","text":"Kept the 100k window behind compact.window."}',
+    '{"at":"2026-12-12T10:05:00Z","id":2,"kind":"ruling","name":"Flag route","text":"kept behind a flag","sticky":1}',
   ].join('\n'));
-  const RULED_LINE = 'Rulings you took for the user that still stand; each holds until the user flips it:\n- R1: Kept the 100k window behind compact.window. (flip: delete compact.window)';
+  const RULED_LINE = 'Rulings you took for the user that still stand; each holds until the user reverses it:\n- R1 Window fallback: Kept the 100k window behind compact.window.';
   const PINNED_LINE = 'Still on the sticky, waiting on the user; take each off with god_speed_sticky_remove once the user answers it:\n- S1 · question: Keep the old route? (meanwhile: kept behind a flag)';
   it.each([
     ['on, law gone', switchCompacted(say(OFF, 'god speed', 1).next), false, PINNED, [`God speed is on: the user turned it on earlier in this chat. Its law follows and binds until god speed ends; do not load the god-speed skill.`, LAW, PINNED_LINE]],
