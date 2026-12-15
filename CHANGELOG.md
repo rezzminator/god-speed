@@ -2,6 +2,12 @@
 
 Every release of god-speed. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `god-speed--v<version>`, with a GitHub release carrying the section below.
 
+## [1.1.0] — 2026-12-15
+
+- feat: a ruling carries a short name of four words at most (`god_speed_ruling_add` takes `name` and `text`), and the `Rulings` section lists each by number and name with its sentence beneath, no time; a log line written before this is listed by its first four words.
+- feat: the law (0.9.0) has the model pin a discussion you left open for other work to the sticky as a thread.
+- change: `god_speed_ruling_add` no longer takes `flip`, and the log's lines and the pane no longer carry it; an older line's `flip` is ignored.
+
 ## [1.0.0] — 2026-12-13
 
 - feat: the model ends god speed itself, with its work: `god_speed_off` takes a `status` (`resolved`, `blocked`, `lifted`, `not-an-order`) beside its `reason`, and the band keeps that outcome, in the shape of the row it shows while on, until your next prompt; `/god-speed status`, the toast, the state file and the log carry the status.

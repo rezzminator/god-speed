@@ -3,17 +3,16 @@
 // file, appends each line this module words and draws the log in the Sticky pane.
 
 import { cells } from './band';
-import { field, length, OUTCOME_MAX, RULING_MAX, stickyIdText, VERDICTS, type GodSpeedSticky } from './sticky';
+import { field, length, NAME_WORDS, nameDeny, OUTCOME_MAX, RULING_MAX, VERDICTS, type GodSpeedSticky } from './sticky';
 
 export type RulingVerdict = 'kept' | 'flipped';
 export type RulingState = 'live' | RulingVerdict;
 /** One ruling as the log stands: `at` ISO, `sticky` the item it was pinned with, `state` after the user's verdicts. */
-export type Ruling = { id: number; at: string; text: string; flip: string; sticky?: number; state: RulingState; outcome?: string };
+export type Ruling = { id: number; at: string; name: string; text: string; sticky?: number; state: RulingState; outcome?: string };
 /** The log read from its file: rulings oldest first, the id the next one takes, the lines that did not parse. */
 export type RulingsLog = { rulings: Ruling[]; next: number; skipped: number };
 
 export const RULINGS_EMPTY: RulingsLog = { rulings: [], next: 1, skipped: 0 };
-export const FLIP_MAX = 200;
 const RULINGS_NAME = 'rulings.jsonl';
 
 /** The log's base path: `rulings.jsonl` in the state file's folder, the default's when the state file is off (''). */
@@ -37,8 +36,8 @@ export function rulingsParse(text: string): RulingsLog {
       if (typeof parsed !== 'object' || parsed === null) throw new Error('not an object');
       e = parsed as Record<string, unknown>;
     } catch { skipped += 1; continue; }
-    if (e.kind === 'ruling' && isId(e.id) && isText(e.at) && isText(e.text) && isText(e.flip) && (e.sticky === undefined || isId(e.sticky)) && !rulings.some((r) => r.id === e.id)) {
-      rulings.push({ id: e.id, at: e.at, text: e.text, flip: e.flip, ...(e.sticky === undefined ? {} : { sticky: e.sticky as number }), state: 'live' });
+    if (e.kind === 'ruling' && isId(e.id) && isText(e.at) && isText(e.text) && (e.sticky === undefined || isId(e.sticky)) && !rulings.some((r) => r.id === e.id)) {
+      rulings.push({ id: e.id, at: e.at, name: isText(e.name) ? e.name : e.text.trim().split(/\s+/).slice(0, NAME_WORDS).join(' '), text: e.text, ...(e.sticky === undefined ? {} : { sticky: e.sticky as number }), state: 'live' });
       continue;
     }
     const target = e.kind === 'answer' && isText(e.at) && VERDICTS.includes(e.verdict) && isText(e.outcome) ? rulings.find((r) => r.id === e.ruling) : undefined;
@@ -67,29 +66,25 @@ export function rulingsCountText(log: RulingsLog): string {
 type Logged = { text: string; line: string; next: RulingsLog };
 
 /** One ruling entry and the log after it; the caller validated the fields. */
-export function rulingLogged(log: RulingsLog, entry: { text: string; flip: string; sticky?: number; now: number }): Logged & { id: number } {
+export function rulingLogged(log: RulingsLog, entry: { name: string; text: string; sticky?: number; now: number }): Logged & { id: number } {
   const id = log.next, at = new Date(entry.now).toISOString();
-  const line = JSON.stringify({ at, id, kind: 'ruling', text: entry.text, flip: entry.flip, ...(entry.sticky === undefined ? {} : { sticky: entry.sticky }) }) + '\n';
-  const ruling: Ruling = { id, at, text: entry.text, flip: entry.flip, ...(entry.sticky === undefined ? {} : { sticky: entry.sticky }), state: 'live' };
+  const line = JSON.stringify({ at, id, kind: 'ruling', name: entry.name, text: entry.text, ...(entry.sticky === undefined ? {} : { sticky: entry.sticky }) }) + '\n';
+  const ruling: Ruling = { id, at, name: entry.name, text: entry.text, ...(entry.sticky === undefined ? {} : { sticky: entry.sticky }), state: 'live' };
   const next = { ...log, rulings: [...log.rulings, ruling], next: id + 1 };
   return { id, text: `Logged ${rulingIdText(id)}; ${rulingsCountText(next)}.`, line, next };
 }
 
-/** The flip a ruling pinned with a sticky item carries: the user's answer to that item. */
-export function rulingStickyFlip(stickyId: number): string {
-  return `answer ${stickyIdText(stickyId)} on the sticky`;
-}
-
 /** `god_speed_ruling_add`: logs one fork the model settled alone while god speed is on; the sticky's guards apply. */
-export function rulingAdd(log: RulingsLog, call: { agentId?: string; isOn: boolean; text: unknown; flip: unknown; now: number }): { deny: string } | Logged {
+export function rulingAdd(log: RulingsLog, call: { agentId?: string; isOn: boolean; name: unknown; text: unknown; now: number }): { deny: string } | Logged {
   if (call.agentId !== undefined) return { deny: 'Only the main chat logs rulings; return the ruling to your parent instead.' };
   if (!call.isOn) return { deny: 'God speed is off: put the decision in your reply instead of logging it.' };
-  const text = field(call.text), flip = field(call.flip);
+  const text = field(call.text), name = field(call.name);
   if (text === '') return { deny: 'god_speed_ruling_add needs text: the ruling in one sentence.' };
-  if (flip === '') return { deny: 'god_speed_ruling_add needs flip: what the user says to reverse it.' };
+  if (name === '') return { deny: 'god_speed_ruling_add needs name: the ruling\'s short name, 4 words at most.' };
+  const bad = nameDeny(name);
+  if (bad !== null) return { deny: bad };
   if (length(text) > RULING_MAX) return { deny: `text is over ${RULING_MAX} characters; shorten it.` };
-  if (length(flip) > FLIP_MAX) return { deny: `flip is over ${FLIP_MAX} characters; shorten it.` };
-  return rulingLogged(log, { text, flip, now: call.now });
+  return rulingLogged(log, { name, text, now: call.now });
 }
 
 /** The answer entry for a sticky item taken off with a verdict; null when no live ruling was pinned with that item. */
@@ -114,15 +109,15 @@ export function rulingsListed(log: RulingsLog, sticky: GodSpeedSticky): Ruling[]
 export function rulingLines(log: RulingsLog, sticky: GodSpeedSticky): string[] {
   const live = rulingsListed(log, sticky).filter((r) => r.state === 'live');
   if (live.length === 0) return [];
-  return [['Rulings you took for the user that still stand; each holds until the user flips it:', ...live.map((r) => `- ${rulingIdText(r.id)}: ${r.text} (flip: ${r.flip})`)].join('\n')];
+  return [['Rulings you took for the user that still stand; each holds until the user reverses it:', ...live.map((r) => `- ${rulingIdText(r.id)} ${r.name}: ${r.text}`)].join('\n')];
 }
 
 // ---- the pane: "Needs you" above "Rulings", laid out as plain data -------------------------------------------------
 
-export type PaneRuling = { key: string; head: string; flip: string; state: RulingState };
+export type PaneRuling = { key: string; head: string; text: string; state: RulingState };
 export type PaneLayout = { rulings: PaneRuling[]; older: number };
 
-const STATE_TEXT: Record<RulingState, string> = { live: 'live', kept: 'kept', flipped: 'flipped by you' };
+const STATE_TEXT: Record<RulingState, string> = { live: '', kept: 'kept', flipped: 'flipped by you' };
 
 /** `text` cut to `columns` cells, an ellipsis marking the cut. */
 export function clip(text: string, columns: number): string {
@@ -154,8 +149,8 @@ export function paneLayout(sticky: GodSpeedSticky, log: RulingsLog, view: { colu
   const fit = 2 * newest.length <= room ? newest.length : Math.max(1, Math.floor((room - rowsOf(paneOlderText(newest.length, view.path), columns)) / 2));
   const rulings = newest.slice(0, fit).map((r) => ({
     key: rulingIdText(r.id),
-    head: clip(`${r.at.slice(11, 16)}Z ${rulingIdText(r.id)} ${STATE_TEXT[r.state]} · ${r.text}`, columns),
-    flip: clip(`  flip: ${r.flip}`, columns),
+    head: clip(`${rulingIdText(r.id)}${r.state === 'live' ? '' : ` ${STATE_TEXT[r.state]}`} · ${r.name}`, columns),
+    text: clip(`  ${r.text}`, columns),
     state: r.state,
   }));
   return { rulings, older: newest.length - rulings.length };

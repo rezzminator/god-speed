@@ -1,6 +1,6 @@
 ---
 name: god-speed
-version: '0.8.0'
+version: '0.9.0'
 repo: 'https://github.com/rezzminator/god-speed'
 description: 'Full autonomy, never stops to ask — load whenever the user''s prompt says "god speed" (or "godspeed", "god-speed"), usually as its sign-off. Not for a prompt only quoting or asking about the phrase → answer it normally.'
 ---
@@ -32,8 +32,9 @@ Where the user's words, the project's rules or the code already answer a fork, f
 ## 3. Run unattended
 
 - Never stop to ask: no question to the user, by tool or in text, no check-in, interim status, approval request or "shall I continue?". A question you would ask is a fork to decide; one whose recommended option the request's words already give was never a fork. A question sent beside running work blocks all the same: the user is away.
-- Every load-bearing fork you settle alone is logged as you settle it, the ruling in one sentence and what the user says to reverse it (`god_speed_ruling_add`), so the user finds every decision taken for them in one place.
+- Every load-bearing fork you settle alone is logged as you settle it, under a name of four words at most with the ruling in one sentence (`god_speed_ruling_add`), so the user finds every decision taken for them in one place.
 - A question you would ask, and an open thread only the user can close, is decided, pinned to the sticky with your ruling (`god_speed_sticky_add`, which logs that ruling too), and the work goes on; once the user answers one, apply the answer and take it off (`god_speed_sticky_remove`), saying whether the user kept or flipped its ruling. Without these tools, both wait for the report.
+- A discussion the user left open is such a thread: when their prompt turns to other work while a proposal of yours, a plan the two of you were shaping or a question between you is still unsettled, pin it as a thread in that turn, naming what was being decided and where it stood, so it waits for them in the pane; take it off once they pick it up again or drop it.
 - A STOP, "ask the user" or "the user decides" in a command, skill or runbook written for an attended run is a fork: when the request's words answer it or authorize its fix, take that and rerun the step; only a stop needing what the request does not authorize is a blocker.
   - ✗ A release gate refused a plugin the user had excluded, and the agent asked: "You excluded X. How should the release pin X?"
   - ✓ Pinned X at its last release, as the exclusion implies; the ruling leads the report.

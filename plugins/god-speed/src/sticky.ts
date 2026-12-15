@@ -11,6 +11,8 @@ export const STICKY_EMPTY: GodSpeedSticky = { next: 1, items: [] };
 export const TEXT_MAX = 300;
 export const RULING_MAX = 200;
 export const OUTCOME_MAX = 200;
+export const NAME_MAX = 40;
+export const NAME_WORDS = 4;
 
 const KINDS: readonly unknown[] = ['question', 'thread'];
 /** A ruling's verdict as the user gave it; the rulings log reads the same two words. */
@@ -63,15 +65,25 @@ export function field(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/** The deny for a ruling's trimmed, non-empty name that is too long in words or characters; null when it fits. */
+export function nameDeny(name: string): string | null {
+  if (name.split(/\s+/).length > NAME_WORDS) return `name is over ${NAME_WORDS} words; shorten it.`;
+  if (length(name) > NAME_MAX) return `name is over ${NAME_MAX} characters; shorten it.`;
+  return null;
+}
+
 /** `god_speed_sticky_add`: pins one item while god speed is on; a sub-agent, an off switch and a bad field are refused. */
-export function stickyAdd(s: GodSpeedSticky, call: { agentId?: string; isOn: boolean; kind: unknown; text: unknown; ruling: unknown; now: number }): { deny: string } | { text: string; next: GodSpeedSticky } {
+export function stickyAdd(s: GodSpeedSticky, call: { agentId?: string; isOn: boolean; kind: unknown; text: unknown; ruling: unknown; name?: unknown; now: number }): { deny: string } | { text: string; next: GodSpeedSticky } {
   if (call.agentId !== undefined) return { deny: SUB_AGENT };
   if (!call.isOn) return { deny: 'God speed is off: ask the user in your reply instead of pinning it.' };
   if (!KINDS.includes(call.kind)) return { deny: 'kind is "question" or "thread".' };
-  const text = field(call.text), ruling = field(call.ruling);
+  const text = field(call.text), ruling = field(call.ruling), name = field(call.name);
   if (text === '') return { deny: 'god_speed_sticky_add needs text: the question you would ask, or the open thread.' };
   if (length(text) > TEXT_MAX) return { deny: `text is over ${TEXT_MAX} characters; shorten it.` };
   if (length(ruling) > RULING_MAX) return { deny: `ruling is over ${RULING_MAX} characters; shorten it.` };
+  if (ruling !== '' && name === '') return { deny: "god_speed_sticky_add needs name with a ruling: the ruling's short name, 4 words at most." };
+  const bad = name === '' ? null : nameDeny(name);
+  if (bad !== null) return { deny: bad };
   const item: GodSpeedStickyItem = { id: s.next, kind: call.kind as StickyKind, text, ...(ruling === '' ? {} : { ruling }), at: call.now };
   const next = { next: s.next + 1, items: [...s.items, item] };
   return { text: `Pinned ${stickyIdText(item.id)}; ${stickyCountText(next.items.length)}.`, next };

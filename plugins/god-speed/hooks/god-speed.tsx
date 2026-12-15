@@ -5,11 +5,11 @@ import { inkOn } from '../src/color';
 import { COMMAND_SPEC, commandHolder } from '../src/command';
 import { lawBody, lawLookNeeded, lawNeedle, lineOwed, messagesHoldText, owedLines, promptContext, promptSwitch, skillNamesGodSpeed, skillRefusal } from '../src/context';
 import { DEFAULT_STATE_FILE, resolveOptions, type Options } from '../src/options';
-import { paneLayout, paneOlderText, rulingAdd, rulingAnswered, rulingIdText, rulingLogged, RULINGS_EMPTY, rulingsCountText, rulingsFileBase, rulingsFileText, rulingsParse, rulingStickyFlip, type RulingsLog } from '../src/rulings';
+import { paneLayout, paneOlderText, rulingAdd, rulingAnswered, rulingIdText, rulingLogged, RULINGS_EMPTY, rulingsCountText, rulingsFileBase, rulingsFileText, rulingsParse, type RulingsLog } from '../src/rulings';
 import { skillListingWithout } from '../src/skill-listing';
 import { levelRow, onScreen, pluginLogDir, PluginLogQueue, type FlushResult, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
 import { stateFileLine, stateFilePath } from '../src/state-file';
-import { STICKY_EMPTY, stickyAdd, stickyHeading, stickyIdText, stickyOffered, stickyRead, stickyRemove, type GodSpeedSticky, type GodSpeedStickyItem } from '../src/sticky';
+import { field, STICKY_EMPTY, stickyAdd, stickyHeading, stickyIdText, stickyOffered, stickyRead, stickyRemove, type GodSpeedSticky, type GodSpeedStickyItem } from '../src/sticky';
 import { commandRun, OFF, statusEntry, STATUSES, switchCompacted, switchOff, switchOn, switchRead, toastText, toolLift, type GodSpeed } from '../src/switch';
 import { VERSION } from '../src/version';
 
@@ -41,9 +41,10 @@ const FRAME = atom({ plugin: 'god-speed', key: 'frame' } as const, 0);
 
 const TOOL_DESCRIPTION = 'Ends god speed — call it last, right before the report, once the work god speed carried is done (resolved) or stopped on a blocker with everything else finished (blocked); when the user lifts it in words (lifted); when the prompt that turned it on only quoted or asked about the phrase (not-an-order). Not while work or agents still run; it never turns god speed on. Main chat only: a sub-agent is refused. Example: {"status": "resolved", "reason": "export built, 214 tests pass"}. Answers one line: god speed is off; already off says so and changes nothing; a refusal comes back as an error.';
 
-const STICKY_ADD_DESCRIPTION = 'Under god speed, pin to the sticky (a pane the user reads at the chat\'s right) a question you would have asked the user, or an open thread only the user can close; decide it meanwhile, put that ruling in `ruling`, and keep working. Not for a fork the request or project already answers, nor a status note. Main chat only. Example: {"kind": "question", "text": "Keep the old /export route beside the new one?", "ruling": "kept it behind export.legacy; delete that key to drop it"}. Answers one line with the item\'s number and the count, e.g. "Pinned S3; 3 on the sticky."; a refusal comes back as an error.';
+const STICKY_ADD_DESCRIPTION = 'Under god speed, pin to the sticky (a pane the user reads at the chat\'s right) a question you would have asked the user, or an open thread only the user can close: a discussion the user left unsettled when their prompt turned to other work is one, pinned in that turn. Decide a question meanwhile, put that ruling in `ruling` with its short `name`, and keep working. Not for a fork the request or project already answers, nor a status note. Main chat only. Example: {"kind": "question", "text": "Keep the old /export route beside the new one?", "ruling": "kept it behind export.legacy; delete that key to drop it", "name": "Legacy export route"}. Answers one line with the item\'s number and the count, e.g. "Pinned S3; 3 on the sticky."; a refusal comes back as an error.';
+const NAME_DESCRIPTION = 'The ruling\'s short name, 4 words at most, as the pane lists it.';
 const STICKY_REMOVE_DESCRIPTION = 'Take an item off the sticky once the user answered it (after applying the answer) or the thread closed; for an item pinned with a ruling, say in `verdict` whether the user kept it or flipped it. Main chat only. Example: {"id": 3, "outcome": "user wants the old route gone: deleted export.legacy", "verdict": "flipped"}. Answers one line with the count left; an id not on the sticky is an error naming the open ids.';
-const RULING_ADD_DESCRIPTION = 'Under god speed, log a fork you settled alone, so the user sees in the Sticky pane what was decided for them and how to undo it. Every load-bearing fork you decide goes here; a question that needs the user goes on the sticky with its ruling instead (god_speed_sticky_add logs that ruling itself). Main chat only. Example: {"text": "Kept the fixed 100k window as a fallback behind compact.window.", "flip": "delete compact.window"}. Answers one line with the ruling\'s number and the count, e.g. "Logged R4; 4 rulings (4 live)."; a refusal comes back as an error.';
+const RULING_ADD_DESCRIPTION = 'Under god speed, log a fork you settled alone, so the user sees in the Sticky pane what was decided for them. Every load-bearing fork you decide goes here, under a short name; a question that needs the user goes on the sticky with its ruling instead (god_speed_sticky_add logs that ruling itself). Main chat only. Example: {"name": "Compaction window fallback", "text": "Kept the fixed 100k window as a fallback behind compact.window."}. Answers one line with the ruling\'s number and the count, e.g. "Logged R4; 4 rulings (4 live)."; a refusal comes back as an error.';
 
 type Log = { queue: PluginLogQueue; session?: string };
 /** The rulings log as last read or written, for the session whose file `path` is. */
@@ -300,11 +301,11 @@ async function stickyIsOffered($: EngineInterface): Promise<boolean> {
 }
 
 /** Logs the ruling an item was pinned with, linked to it; the answer's added words, '' for none. Never throws. */
-async function stickyRulingLog(st: State, $: EngineInterface, item: GodSpeedStickyItem | undefined, now: number): Promise<string> {
+async function stickyRulingLog(st: State, $: EngineInterface, item: GodSpeedStickyItem | undefined, name: string, now: number): Promise<string> {
   if (item?.ruling === undefined) return '';
   const ruling = item.ruling;
   try {
-    const out = await rulingsChange(st, $, (log) => rulingLogged(log, { text: ruling, flip: rulingStickyFlip(item.id), sticky: item.id, now }));
+    const out = await rulingsChange(st, $, (log) => rulingLogged(log, { name, text: ruling, sticky: item.id, now }));
     return out !== null && 'id' in out ? ` Logged its ruling as ${rulingIdText(out.id)}.` : '';
   } catch (error) {
     fault(st, $, 'warning', 'rulings-append-failed', 'stickyRulingLog', error, `god-speed: logging the ruling of ${stickyIdText(item.id)} failed: ${message(error)}`);
@@ -402,6 +403,7 @@ export const register: Register = (on, config) => {
             kind: { type: 'string', enum: ['question', 'thread'], description: 'question: one you would have asked the user; thread: open work only the user can close.' },
             text: { type: 'string', maxLength: 300, description: 'The question or the thread, as the user should read it.' },
             ruling: { type: 'string', maxLength: 200, description: 'For a question: what you went with meanwhile and how to flip it.' },
+            name: { type: 'string', maxLength: 40, description: NAME_DESCRIPTION },
           },
           required: ['kind', 'text'],
           additionalProperties: false,
@@ -429,10 +431,10 @@ export const register: Register = (on, config) => {
         inputSchema: {
           type: 'object',
           properties: {
+            name: { type: 'string', maxLength: 40, description: NAME_DESCRIPTION },
             text: { type: 'string', maxLength: 200, description: 'The ruling in one sentence.' },
-            flip: { type: 'string', maxLength: 200, description: 'What the user says or does to reverse it.' },
           },
-          required: ['text', 'flip'],
+          required: ['name', 'text'],
           additionalProperties: false,
         },
       });
@@ -514,8 +516,8 @@ export const register: Register = (on, config) => {
   on('tool.run', { tool: RULING_ADD_LISTED }, async ($, e) => {
     const now = await $.clock.now();
     const isOn = switchRead(await read($, SWITCH)).isOn;
-    const input = e as unknown as { text?: unknown; flip?: unknown };
-    const out = await rulingsChange(st, $, (log) => rulingAdd(log, { ...(e.agentId === undefined ? {} : { agentId: e.agentId }), isOn, text: input.text, flip: input.flip, now }));
+    const input = e as unknown as { name?: unknown; text?: unknown };
+    const out = await rulingsChange(st, $, (log) => rulingAdd(log, { ...(e.agentId === undefined ? {} : { agentId: e.agentId }), isOn, name: input.name, text: input.text, now }));
     if (out === null) return { deny: 'god-speed: no answer' };
     if ('deny' in out) return { deny: out.deny };
     return { result: out.text, content: [{ type: 'text', text: out.text }] };
@@ -530,18 +532,18 @@ export const register: Register = (on, config) => {
   on('tool.run', { tool: STICKY_ADD_LISTED }, async ($, e) => {
     const now = await $.clock.now();
     const isOn = switchRead(await read($, SWITCH)).isOn;
-    const input = e as unknown as { kind?: unknown; text?: unknown; ruling?: unknown };
+    const input = e as unknown as { kind?: unknown; text?: unknown; ruling?: unknown; name?: unknown };
     let answer: { deny: string } | { text: string } = { deny: 'god-speed: no answer' };
     let pinned: GodSpeedStickyItem | undefined;
     await stickyChange(st, $, (s) => {
-      const out = stickyAdd(s, { ...(e.agentId === undefined ? {} : { agentId: e.agentId }), isOn, kind: input.kind, text: input.text, ruling: input.ruling, now });
+      const out = stickyAdd(s, { ...(e.agentId === undefined ? {} : { agentId: e.agentId }), isOn, kind: input.kind, text: input.text, ruling: input.ruling, name: input.name, now });
       answer = out;
       pinned = 'deny' in out ? undefined : out.next.items[out.next.items.length - 1];
       return { next: 'deny' in out ? s : out.next };
     });
     const settled = answer as { deny: string } | { text: string };
     if ('deny' in settled) return { deny: settled.deny };
-    const text = settled.text + await stickyRulingLog(st, $, pinned as GodSpeedStickyItem | undefined, now);
+    const text = settled.text + await stickyRulingLog(st, $, pinned as GodSpeedStickyItem | undefined, field(input.name), now);
     return { result: text, content: [{ type: 'text', text }] };
   }).catch(() => ({ deny: 'god-speed: pinning failed; the sticky is unchanged. Put the question in your report.' }));
 
@@ -684,7 +686,7 @@ export const register: Register = (on, config) => {
             {layout.rulings.map((row) => (
               <Box key={row.key} flexDirection="column">
                 <Text wrap="truncate" dimColor={row.state !== 'live'} strikethrough={row.state === 'flipped'}>{row.head}</Text>
-                <Text wrap="truncate" dimColor>{row.flip}</Text>
+                <Text wrap="truncate" dimColor>{row.text}</Text>
               </Box>
             ))}
             {layout.older > 0 ? <Text dimColor>{paneOlderText(layout.older, path)}</Text> : null}

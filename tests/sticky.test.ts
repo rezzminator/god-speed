@@ -26,7 +26,7 @@ describe('sticky', () => {
   });
 
   it('pins items under increasing ids, the ruling only when given', () => {
-    const first = add(STICKY_EMPTY, { text: '  Which port?  ', ruling: ' 8080; change PORT to flip ' });
+    const first = add(STICKY_EMPTY, { text: '  Which port?  ', ruling: ' 8080; change PORT to flip ', name: ' Port choice ' });
     expect(first).toEqual({ text: 'Pinned S1; 1 on the sticky.', next: { next: 2, items: [{ id: 1, kind: 'question', text: 'Which port?', ruling: '8080; change PORT to flip', at: T }] } });
     expect(add(TWO, { kind: 'thread', text: 'Deploy needs the user', ruling: '  ', now: T + 9 })).toEqual({ text: 'Pinned S4; 3 on the sticky.', next: { next: 5, items: [Q, TH, { id: 4, kind: 'thread', text: 'Deploy needs the user', at: T + 9 }] } });
   });
@@ -38,12 +38,20 @@ describe('sticky', () => {
     ['no text', { text: '   ' }, 'god_speed_sticky_add needs text: the question you would ask, or the open thread.'],
     ['text past 300', { text: 'x'.repeat(301) }, 'text is over 300 characters; shorten it.'],
     ['a ruling past 200', { ruling: 'x'.repeat(201) }, 'ruling is over 200 characters; shorten it.'],
+    ['a ruling without a name', { ruling: 'went with it' }, "god_speed_sticky_add needs name with a ruling: the ruling's short name, 4 words at most."],
+    ['a name of 5 words', { ruling: 'r', name: 'a b c d e' }, 'name is over 4 words; shorten it.'],
+    ['a name past 40, no ruling', { name: 'x'.repeat(41) }, 'name is over 40 characters; shorten it.'],
   ])('refuses %s', (_name, call, deny) => {
     expect(add(TWO, call)).toEqual({ deny });
   });
 
+  it('takes a name of 4 words, and one without a ruling', () => {
+    expect(add(STICKY_EMPTY, { ruling: 'r', name: 'a b c d' })).toMatchObject({ text: 'Pinned S1; 1 on the sticky.' });
+    expect(add(STICKY_EMPTY, { name: 'a b' })).toMatchObject({ text: 'Pinned S1; 1 on the sticky.' });
+  });
+
   it('takes text at 300 and a ruling at 200, counting an emoji as one character', () => {
-    expect(add(STICKY_EMPTY, { text: 'x'.repeat(300), ruling: 'y'.repeat(200) })).toMatchObject({ text: 'Pinned S1; 1 on the sticky.' });
+    expect(add(STICKY_EMPTY, { text: 'x'.repeat(300), ruling: 'y'.repeat(200), name: 'n' })).toMatchObject({ text: 'Pinned S1; 1 on the sticky.' });
     expect(add(STICKY_EMPTY, { text: '😀'.repeat(300) })).toMatchObject({ text: 'Pinned S1; 1 on the sticky.' });
     expect(add(STICKY_EMPTY, { text: '😀'.repeat(301) })).toEqual({ deny: 'text is over 300 characters; shorten it.' });
   });
