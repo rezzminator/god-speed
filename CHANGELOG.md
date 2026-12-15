@@ -2,7 +2,7 @@
 
 Every release of god-speed. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `god-speed--v<version>`, with a GitHub release carrying the section below.
 
-## [Unreleased]
+## [1.1.0] — 2026-12-15
 
 - feat: a ruling carries a short name of four words at most (`god_speed_ruling_add` takes `name` and `text`), and the `Rulings` section lists each by number and name with its sentence beneath, no time; a log line written before this is listed by its first four words.
 - feat: the law (0.9.0) has the model pin a discussion you left open for other work to the sticky as a thread.

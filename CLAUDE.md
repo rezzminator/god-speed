@@ -56,7 +56,7 @@ behavioural spec.
 
 - Every change lands on `develop`, by a commit or a pull request, and no CI runs on a push. `.github/workflows/ci.yml` runs on the `develop → main` pull request only, `.github/workflows/publish.yml` on its merge; `gh workflow run check.yml --ref {branch}` runs the `check` job on demand and gates nothing. Never force-push or delete `develop`.
 - `main` holds only releases. It moves only by merging the `develop → main` pull request, with a merge commit and never a squash, so both branches share one history, and only after its `ci` check passes: never a direct push. Professor's marketplace installs the plugin from `main` (`git-subdir`, `ref: main`), so users only ever get a released version.
-- Version `1.0.0` is unreleased: its notes go under `## [Unreleased]` in `CHANGELOG.md`.
+- A change's notes go under `## [Unreleased]` in `CHANGELOG.md` until a release renames that heading (step 1 below).
 - A release, in order:
   1. On `develop`: bump the version in every place the version-bump rule under § Rules names, and move `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] — date`. Every merge into `main` publishes, so a pre-release suffix (`-dev.N`, `-alpha`) becomes the real release version here.
   2. `make release-check` passes, after `git fetch origin main`.
