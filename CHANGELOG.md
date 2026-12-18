@@ -2,6 +2,10 @@
 
 Every release of god-speed. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `god-speed--v<version>`, with a GitHub release carrying the section below.
 
+## [Unreleased]
+
+- fix: a prompt typed over a running turn and then pulled back no longer turns god speed on or adds a request; its effect waits until the transcript shows it delivered.
+
 ## [1.1.0] — 2026-12-15
 
 - feat: a ruling carries a short name of four words at most (`god_speed_ruling_add` takes `name` and `text`), and the `Rulings` section lists each by number and name with its sentence beneath, no time; a log line written before this is listed by its first four words.

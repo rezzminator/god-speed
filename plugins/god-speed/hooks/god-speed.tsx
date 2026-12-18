@@ -12,6 +12,7 @@ import { stateFileLine, stateFilePath } from '../src/state-file';
 import { field, STICKY_EMPTY, stickyAdd, stickyHeading, stickyIdText, stickyOffered, stickyRead, stickyRemove, type GodSpeedSticky, type GodSpeedStickyItem } from '../src/sticky';
 import { commandRun, OFF, statusEntry, STATUSES, switchCompacted, switchOff, switchOn, switchRead, toastText, toolLift, type GodSpeed } from '../src/switch';
 import { VERSION } from '../src/version';
+import { queueFate } from '../src/withdrawn';
 
 // Thin adapter: every decision lives in src/. The switch is one $.state value kept with the transcript, so a resume
 // and a compaction bring it back and a new session or /clear starts off. Only the user's typed prompt, the user's
@@ -64,7 +65,36 @@ type State = {
   /** Another owner holds `/god-speed` (src/command.ts); this plugin still answers it. */
   isHeld: boolean;
   rulings?: Rulings;
+  /** A user prompt typed over a running turn, its effect on the switch waiting for the transcript to say it was delivered. */
+  held?: { text: string; at: number };
 };
+
+const TRANSCRIPT_TAIL = 1 << 21;
+/** Past this a queued prompt with no queue record counts as delivered: the switch must not stay unmoved on a transcript that stays silent. */
+const HELD_GRACE_MS = 120000;
+
+/** The held prompt's effect on the switch, applied once the transcript shows it delivered, dropped when it shows it pulled back. */
+async function heldSettle(st: State, $: EngineInterface): Promise<void> {
+  const held = st.held;
+  if (held === undefined) return;
+  try {
+    let fate: ReturnType<typeof queueFate> = 'delivered';
+    try {
+      const { transcriptPath } = await $.session.info();
+      const { size } = await $.fs.stat(transcriptPath);
+      const offset = Math.max(0, size - TRANSCRIPT_TAIL);
+      fate = queueFate(await $.fs.read(transcriptPath, { offset, length: size - offset }), held.text, held.at);
+    } catch (error) {
+      fault(st, $, 'warning', 'queue-unread', 'prompt.submit', error, `god-speed: reading the transcript for a withdrawn prompt failed, the prompt counts as delivered: ${message(error)}`);
+    }
+    if (fate === 'pending' && (await $.clock.now()) - held.at < HELD_GRACE_MS) return;
+    delete st.held;
+    if (fate !== 'withdrawn') await change(st, $, (s) => ({ next: promptSwitch(s, { text: held.text, isUser: true, now: held.at }, st.options.patterns) }));
+  } catch (error) {
+    delete st.held;
+    fault(st, $, 'error', 'prompt-failed', 'prompt.submit', error, `god-speed: settling a queued prompt failed, god speed is unchanged: ${message(error)}`);
+  }
+}
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -456,10 +486,17 @@ export const register: Register = (on, config) => {
     // `/god-speed …` already decided at command.run; its line names the phrase and must not turn god speed on.
     if (e.command?.name === COMMAND) return next(e);
     try {
+      await heldSettle(st, $);
       const law = await lawText(st, $);
       const now = await $.clock.now();
       const isUser = isUserOrigin(e.origin.kind) && e.isMeta !== true;
-      const prompt = { text: e.text, isUser, now };
+      // Typed over a running turn (turnId set), the prompt may still be pulled back: its effect on the switch waits.
+      const isQueued = isUser && e.turnId !== undefined;
+      if (isQueued) {
+        if (st.held !== undefined) await change(st, $, (s) => ({ next: promptSwitch(s, { text: st.held!.text, isUser: true, now: st.held!.at }, st.options.patterns) }));
+        st.held = { text: e.text, at: now };
+      }
+      const prompt = { text: e.text, isUser: isUser && !isQueued, now };
       const lawFound = lawLookNeeded(promptSwitch(switchRead(await read($, SWITCH)), prompt, st.options.patterns)) && await lawInContext(st, $, law, 'prompt.submit');
       const sticky = stickyRead(await read($, STICKY));
       const out = await change(st, $, (s) => promptContext(s, prompt, st.options.patterns, law, lawFound, sticky, rulingsKnown(st)));
@@ -597,8 +634,8 @@ export const register: Register = (on, config) => {
     return next(e);
   }).catch(($, e, next) => next(e));
 
-  on('turn.start', ($, e, next) => {
-    if (e.agentId === undefined) { st.isWorking = true; tickerSync(st, $); }
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) { await heldSettle(st, $); st.isWorking = true; tickerSync(st, $); }
     return next(e);
   });
 
