@@ -22,6 +22,8 @@ const STATE_FILE = '/home-test/.local/state/god-speed/state.sess-1.json';
 const BAND = { plugin: 'god-speed', component: 'AbovePrompt', requestId: 'band', surface: 'terminal' } as const;
 const bandProps = (bodyColumns: number, isWorking = false) => ({ hasSurvey: false, isCollapsed: false, isWorking, maxRows: 3, bodyColumns, scroll: { offset: 0, bodyRows: 3 }, view: {} });
 
+const TRANSCRIPT = '/t/chat.jsonl';
+const queueRecord = (operation: string, at: number, content: string) => JSON.stringify({ type: 'queue-operation', operation, timestamp: new Date(at).toISOString(), content });
 const DESCRIPTION = 'Turn god speed on or off for this chat, or show it';
 const HELD_LINE = "The standalone god-speed skill is installed too: this plugin answers /god-speed in its place and keeps it out of the model's skill list.\nTyped mid-turn, /god-speed waits for the turn to end; the band's lift works at once. Remove that skill's folder to make /god-speed immediate.";
 const USER_SKILL: CommandInfo = { name: 'god-speed', description: 'Full autonomy, never stops to ask', source: 'user' };
@@ -60,6 +62,7 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never;
   });
   on('session.id', async () => ({ value: 'sess-1' }));
+  on('session.info', async () => ({ value: { transcriptPath: TRANSCRIPT } }) as never);
   on('ui.toast', async (_$, e) => { toasts.push(e.text ?? ''); return { value: undefined } as never; });
   on('ui.status', async (_$, e) => { statuses.push(e.text); return { value: undefined } as never; });
   const screen: string[] = [];
@@ -351,6 +354,43 @@ describe('god speed', () => {
     expect((await bandNodes($, 120)).find((n) => n.text === 'blocked just now')!.props).toEqual({ bold: true, color: 'error', wrap: 'truncate' });
     await press($, 'god-speed-on');
     expect(await band($, 60)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'on <1m', ' · ', '0 requests', '  ', '[lift]']);
+  });
+
+  describe('a prompt typed over a running turn', () => {
+    const queued = ($: Engine, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' }, turnId: 't1' } as never);
+
+    for (const [name, operation, state] of [
+      ['pulled back with popAll', 'popAll', 'off'],
+      ['delivered inside the turn with remove', 'remove', 'on'],
+      ['delivered as the next turn with dequeue', 'dequeue', 'on'],
+    ] as const) test(`${name}: the phrase acts only when delivered`, async ($, on) => {
+      const w = world(on);
+      await start($);
+      await queued($, 'god speed');
+      w.files.set(TRANSCRIPT, [queueRecord('enqueue', T0, 'god speed'), queueRecord(operation, T0 + 1500, 'god speed')].join('\n'));
+      await $.turn.start({ text: 'x', turnId: 't2' });
+      expect((await command($, 'status')).text).toBe(state === 'off' ? 'God speed is off.' : 'God speed is on: for <1m, 1 request.');
+    });
+
+    test('a withdrawn phrase re-sent counts once', async ($, on) => {
+      const w = world(on);
+      await start($);
+      await queued($, 'god speed');
+      w.files.set(TRANSCRIPT, [queueRecord('enqueue', T0, 'god speed'), queueRecord('popAll', T0 + 1500, 'god speed'), queueRecord('enqueue', T0 + 60000, 'god speed')].join('\n'));
+      await w.clock.advance(60000);
+      await queued($, 'god speed');
+      w.files.set(TRANSCRIPT, [queueRecord('enqueue', T0, 'god speed'), queueRecord('popAll', T0 + 1500, 'god speed'), queueRecord('enqueue', T0 + 60000, 'god speed'), queueRecord('remove', T0 + 61000, 'god speed')].join('\n'));
+      await $.turn.start({ text: 'x', turnId: 't2' });
+      expect((await command($, 'status')).text).toBe('God speed is on: for <1m, 1 request.');
+    });
+
+    test('a transcript that cannot be read leaves the prompt counted as before', async ($, on) => {
+      world(on);
+      await start($);
+      await queued($, 'god speed');
+      await $.turn.start({ text: 'x', turnId: 't2' });
+      expect((await command($, 'status')).text).toBe('God speed is on: for <1m, 1 request.');
+    });
   });
 
   test('a sub-agent is not shown the tool and is refused when it calls it', async ($, on) => {
