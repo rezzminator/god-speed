@@ -2,7 +2,7 @@
 
 Every release of god-speed. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `god-speed--v<version>`, with a GitHub release carrying the section below.
 
-## [Unreleased]
+## [1.1.1] — 2026-12-19
 
 - fix: a prompt typed over a running turn and then pulled back no longer turns god speed on or adds a request; its effect waits until the transcript shows it delivered.
 
