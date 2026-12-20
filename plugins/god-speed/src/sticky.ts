@@ -51,7 +51,7 @@ export function field(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** Pins the question a ruling was logged with; the caller (`rulingCheck`) validated both. */
+/** Pins the question a ruling was logged with, holding what the ruling did as `ruling` (the pane reads the rest from the log); the caller (`rulingCheck`) validated both. */
 export function stickyAdd(s: GodSpeedSticky, call: { question: string; ruling: string; now: number }): { item: GodSpeedStickyItem; next: GodSpeedSticky } {
   const item: GodSpeedStickyItem = { id: s.next, kind: 'question', text: call.question, ruling: call.ruling, at: call.now };
   return { item, next: { next: s.next + 1, items: [...s.items, item] } };
@@ -76,9 +76,9 @@ export function stickyRemove(s: GodSpeedSticky, call: { agentId?: string; id: un
   return { text: TOOL_TEXT.answerTook(stickyIdText(id), left), next };
 }
 
-/** What the model is told of its sticky after a compaction: the open items, so it still knows what it pinned; none when empty. */
-export function stickyLines(s: GodSpeedSticky): string[] {
+/** What the model is told of its sticky after a compaction: the open items, so it still knows what it pinned; none when empty. `meanwhile` words an item's ruling. */
+export function stickyLines(s: GodSpeedSticky, meanwhile: (item: GodSpeedStickyItem) => string | undefined = (item) => item.ruling): string[] {
   if (s.items.length === 0) return [];
-  const items = s.items.map((item) => `- ${stickyHeading(item)}: ${item.text}${item.ruling === undefined ? '' : ` (meanwhile: ${item.ruling})`}`);
+  const items = s.items.map((item) => `- ${stickyHeading(item)}: ${item.text}${meanwhile(item) === undefined ? '' : ` (meanwhile: ${meanwhile(item)})`}`);
   return [[`Still on the sticky, waiting on the user; take each off with ${ANSWER_TOOL} once the user answers it:`, ...items].join('\n')];
 }

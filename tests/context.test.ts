@@ -150,7 +150,7 @@ describe('context', () => {
   });
 
   it.each([
-    ['on, the main chat', switchOn(OFF, 'prompt', 1), undefined, 'God speed is on: decide this fork yourself and log it with god_speed_ruling, the question in its question field.'],
+    ['on, the main chat', switchOn(OFF, 'prompt', 1), undefined, "God speed is on: decide this yourself. A ruling, one of god_speed_ruling's kinds, is logged there, the question in its question field when the user reserved the call or the ruling is rework or never; craft is decided silently."],
     ['on, a sub-agent', switchOn(OFF, 'prompt', 1), 'a1', null],
     ['off, the main chat', OFF, undefined, null],
   ] as const)('an AskUserQuestion call %s is refused: %j', (_name, s, agentId, deny) => {

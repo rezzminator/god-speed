@@ -65,7 +65,7 @@ describe('switch', () => {
 
   const LOGGED = { count: 1, lines: ['- R1 Port choice: Port 8080.', '- S2 · question: Which port? (meanwhile: 8080)'] };
   const REPORT = 'God speed is off. Write the report now, leading with these rulings and pinned questions; from the next request on, ask the user at forks again.\n- R1 Port choice: Port 8080.\n- S2 · question: Which port? (meanwhile: 8080)';
-  const NO_RULINGS = 'No ruling logged since god speed went on: log each fork you decided alone with god_speed_ruling, then end again; if you decided none, end with noRulings true.';
+  const NO_RULINGS = 'No ruling logged since god speed went on: log each ruling you took with god_speed_ruling, a decision of one of its kinds, then end again; if you took none, end with noRulings true.';
   const BARE = 'God speed is off. Write the report now; from the next request on, ask the user at forks again.';
   it.each([
     ['resolved with a ruling', 'resolved', undefined, LOGGED, REPORT],

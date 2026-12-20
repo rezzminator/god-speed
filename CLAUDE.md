@@ -4,21 +4,25 @@ A Claude Code function-hooks plugin: a per-chat god speed switch, under
 which the model decides every fork and never stops to ask. Only the user
 turns it on: their own typed prompt holding the phrase, `/god-speed on` or
 bare `/god-speed` while off, a press on the band above the prompt. The
-model's tools never turn it on: `god_speed_off` ends it, `god_speed_ruling`
-logs each fork the model settles alone to the rulings log the sticky pane at
-the chat's right lists, and with `question` pins that ruling in the pane, and
-`god_speed_answer` takes a pinned item off with the user's kept/flipped
-verdict. A main-chat `AskUserQuestion` under god speed is refused. The band
-shows the state at all times. The same law ships as the standalone
-skill `SKILL.md` for Claude Code, Codex and OpenCode. `README.md` is the
-behavioural spec.
+model's tools never turn it on: `god_speed_off` ends it; `god_speed_ruling`
+logs only a decision that changes what the user gets, one of the seven kinds
+in `plugins/god-speed/src/tools.ts` (a decision fitting none is craft, and
+refused), with what the user asked, what the model did, the step that undoes
+it and a reversal weight `{step|rework|never}`, to the rulings log the sticky
+pane at the chat's right draws as weighted cards under a tally; its `question`
+pins the ruling when the user reserved that call or a `rework` or `never` ruling
+was taken without their word; `god_speed_answer` takes a pinned item off
+with the user's kept/flipped verdict. A main-chat `AskUserQuestion` under god
+speed is refused. The band shows the state at all times. The same law ships
+as the standalone skill `SKILL.md` for Claude Code, Codex and OpenCode.
+`README.md` is the behavioural spec.
 
 ## Layout
 
 - `plugins/god-speed/`: everything that installs, and nothing else — the directory scans only this folder, so dev files never go in it; `tests/` there is the exception `claude plugin test` requires.
 - `plugins/god-speed/law/SKILL.md`: the law's one source; the hooks read its body from the plugin root. The repo-root `SKILL.md` is its byte-equal copy for skill-only installs; the plugin has no `skills/` directory.
 - `plugins/god-speed/hooks/god-speed.tsx`: the one hooks module `hooks.json` loads, a thin adapter over `plugins/god-speed/src/`.
-- `plugins/god-speed/src/`: every decision, pure and unit-tested — `phrase`, `switch`, `sticky`, `rulings`, `tools` (the three tools' definitions and every line they answer the model), `context`, `band`, `color`, `state-file`, `options`, `plugin-log`, `version`, `command`, `skill-listing`; root `tests/` holds one vitest file per concern.
+- `plugins/god-speed/src/`: every decision, pure and unit-tested, one file per concern; `tools.ts` holds the three tools' definitions and every line they answer the model, `pane.ts` the Sticky pane's layout; root `tests/` holds one vitest file per concern.
 - `plugins/god-speed/contract.d.ts`: the switch and the sticky the host keeps with the transcript, declared for `$.state`; `plugin.json` names it in `types`, `plugins/god-speed/src/switch.ts` takes its types from it, and it imports nothing.
 - `plugins/god-speed/tests/`: the function-hook tests on the `claude plugin test` kit.
 - `plugins/god-speed/libexec/doctor`: reads the plugin log and prints one line per check.

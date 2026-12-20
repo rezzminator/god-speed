@@ -5,11 +5,12 @@ import { inkOn } from '../src/color';
 import { COMMAND_SPEC, commandHolder } from '../src/command';
 import { askRefusal, lawBody, lawLookNeeded, lawNeedle, lineOwed, messagesHoldText, owedLines, promptContext, promptSwitch, skillNamesGodSpeed, skillRefusal } from '../src/context';
 import { DEFAULT_STATE_FILE, resolveOptions, type Options } from '../src/options';
-import { paneLayout, paneOlderText, rulingAnswered, rulingCheck, rulingLogged, rulingPinnedText, RULINGS_EMPTY, rulingsCountText, rulingsEndLines, rulingsFileBase, rulingsFileText, rulingsParse, type RulingsLog } from '../src/rulings';
+import { paneLayout, paneOlderText, type PanePart, type PaneRow } from '../src/pane';
+import { rulingAnswered, rulingCheck, rulingLogged, rulingPinnedText, RULINGS_EMPTY, rulingsCountText, rulingsEndLines, rulingsFileBase, rulingsFileText, rulingsParse, type RulingKind, type RulingsLog } from '../src/rulings';
 import { skillListingWithout } from '../src/skill-listing';
 import { levelRow, onScreen, pluginLogDir, PluginLogQueue, type FlushResult, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
 import { stateFileLine, stateFilePath } from '../src/state-file';
-import { STICKY_EMPTY, stickyAdd, stickyCountText, stickyHeading, stickyIdText, stickyRead, stickyRemove, type GodSpeedSticky, type GodSpeedStickyItem } from '../src/sticky';
+import { STICKY_EMPTY, stickyAdd, stickyCountText, stickyIdText, stickyRead, stickyRemove, type GodSpeedSticky, type GodSpeedStickyItem } from '../src/sticky';
 import { commandRun, OFF, statusEntry, switchCompacted, switchOff, switchOn, switchRead, toastText, toolLift, type GodSpeed } from '../src/switch';
 import { ANSWER_TOOL, OFF_TOOL, RULING_TOOL, TOOL_TEXT, TOOLS } from '../src/tools';
 import { VERSION } from '../src/version';
@@ -473,13 +474,13 @@ export const register: Register = (on, config) => {
   // A ruling: logged while god speed is on; with a question, pinned first so its log line names the item.
   on('tool.run', { tool: RULING_LISTED }, async ($, e) => {
     const now = await $.clock.now();
-    const input = e as unknown as { name?: unknown; text?: unknown; question?: unknown };
-    const call = rulingCheck({ ...(e.agentId === undefined ? {} : { agentId: e.agentId }), isOn: switchRead(await read($, SWITCH)).isOn, name: input.name, text: input.text, question: input.question });
+    const input = e as unknown as { kind?: unknown; name?: unknown; asked?: unknown; did?: unknown; undo?: unknown; reversal?: unknown; question?: unknown };
+    const call = rulingCheck({ ...(e.agentId === undefined ? {} : { agentId: e.agentId }), isOn: switchRead(await read($, SWITCH)).isOn, kind: input.kind, name: input.name, asked: input.asked, did: input.did, undo: input.undo, reversal: input.reversal, question: input.question });
     if ('deny' in call) return { deny: call.deny };
     let pinned: { item: GodSpeedStickyItem; count: number } | undefined;
     if (call.question !== '') {
       await stickyChange(st, $, (s) => {
-        const out = stickyAdd(s, { question: call.question, ruling: call.text, now });
+        const out = stickyAdd(s, { question: call.question, ruling: call.did, now });
         pinned = { item: out.item, count: out.next.items.length };
         return out;
       });
@@ -487,7 +488,7 @@ export const register: Register = (on, config) => {
     const pin = pinned as { item: GodSpeedStickyItem; count: number } | undefined;
     let text: string;
     try {
-      const out = await rulingsChange(st, $, (log) => rulingLogged(log, { name: call.name, text: call.text, ...(pin === undefined ? {} : { sticky: pin.item.id }), now }));
+      const out = await rulingsChange(st, $, (log) => rulingLogged(log, { name: call.name, kind: call.kind, asked: call.asked, did: call.did, undo: call.undo, reversal: call.reversal, ...(pin === undefined ? {} : { sticky: pin.item.id }), now }));
       if (out === null || 'deny' in out) throw new Error('the log refused the line');
       text = pin === undefined ? out.text : rulingPinnedText(out, pin.item.id, pin.count);
     } catch (error) {
@@ -620,36 +621,42 @@ export const register: Register = (on, config) => {
     );
   });
 
-  // The Sticky pane: "Needs you", one block per item, newest last, above "Rulings", newest first and cut to the width.
+  // The Sticky pane: the tally, "Needs you" and "Decided", each item a card drawn from `paneLayout`'s rows.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e);
     const sticky = stickyRead(await read($, STICKY));
     const log = rulingsKnown(st), path = st.rulings?.path ?? '';
     if (sticky.items.length === 0 && log.rulings.length === 0) return <Box><Text dimColor>Nothing on the sticky.</Text></Box>;
     const layout = paneLayout(sticky, log, { columns: e.props.bodyColumns, rows: e.props.scroll.bodyRows, path });
+    const row = (key: string, parts: PaneRow) => <Text key={key} wrap="truncate">{parts.map((part, i) => <Text key={`${i}`} {...paneProps(part)}>{part.text}</Text>)}</Text>;
     return (
       <Box flexDirection="column">
+        {row('tally', layout.tally)}
         <Text bold>Needs you</Text>
-        {sticky.items.length === 0 ? <Text dimColor>Nothing waits on you.</Text> : sticky.items.map((item, i) => (
-          <Box key={`s${item.id}`} flexDirection="column" marginTop={i === 0 ? 0 : 1}>
-            <Text bold>{stickyHeading(item)}</Text>
-            <Text>{item.text}</Text>
-            {item.ruling === undefined ? null : <Text dimColor>{item.ruling}</Text>}
-          </Box>
-        ))}
-        {layout.rulings.length === 0 ? null : (
-          <Box flexDirection="column" marginTop={1}>
-            <Text bold>Rulings</Text>
-            {layout.rulings.map((row) => (
-              <Box key={row.key} flexDirection="column">
-                <Text wrap="truncate" dimColor={row.state !== 'live'} strikethrough={row.state === 'flipped'}>{row.head}</Text>
-                <Text wrap="truncate" dimColor>{row.text}</Text>
-              </Box>
-            ))}
-            {layout.older > 0 ? <Text dimColor>{paneOlderText(layout.older, path)}</Text> : null}
-          </Box>
-        )}
+        {layout.needs.length === 0 ? <Text dimColor>Nothing waits on you.</Text> : layout.needs.map((card) => card.rows.map((parts, i) => row(`${card.key}.${i}`, parts)))}
+        {layout.decided.length === 0 ? null : <Text bold>Decided</Text>}
+        {layout.decided.map((card) => card.rows.map((parts, i) => row(`${card.key}.${i}`, parts)))}
+        {layout.older > 0 ? <Text dimColor>{paneOlderText(layout.older, path)}</Text> : null}
       </Box>
     );
   });
 };
+
+/** Each kind's own colour, from the theme names the band accepts; loss and outward the strongest. */
+const KIND_TONE: Record<RulingKind, string> = { loss: 'error', outward: 'warning', spend: 'remember', scope: 'suggestion', behaviour: 'success', foundation: 'merged', unchecked: 'permission' };
+
+/** A part's Ink props: a bar, label or chip takes its kind's colour (dim when it has none). */
+function paneProps(part: PanePart): Record<string, unknown> {
+  const color = part.kind === undefined ? undefined : KIND_TONE[part.kind];
+  switch (part.style) {
+    case 'bar': return color === undefined ? { dimColor: true } : { color };
+    case 'label': return color === undefined ? { dimColor: true, bold: true } : { bold: true, color };
+    case 'chip': return { inverse: true, bold: true, color };
+    case 'title': return { bold: true };
+    case 'quiet': return { dimColor: true };
+    case 'struck': return { dimColor: true, strikethrough: true };
+    case 'warn': return { color: 'warning' };
+    case 'strong': return { bold: true, color: 'error' };
+    default: return {};
+  }
+}

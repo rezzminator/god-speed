@@ -16,7 +16,13 @@ export const VERDICTS = ['kept', 'flipped'] as const;
 export const REASON_MAX = 200;
 export const NAME_WORDS = 4;
 export const NAME_MAX = 40;
-export const RULING_MAX = 200;
+/** What a ruling touches, in the order the tool names them; the log's `kind` is one of these. */
+export const KINDS = ['scope', 'outward', 'loss', 'spend', 'unchecked', 'behaviour', 'foundation'] as const;
+/** How far a ruling reverses: one step with nothing lost, hours of work or money, or not at all. */
+export const REVERSALS = ['step', 'rework', 'never'] as const;
+export const ASKED_MAX = 120;
+export const DID_MAX = 160;
+export const UNDO_MAX = 120;
 export const QUESTION_MAX = 300;
 export const OUTCOME_MAX = 200;
 
@@ -38,7 +44,7 @@ export const TOOLS: ToolDefinition[] = [
       properties: {
         status: { type: 'string', enum: [...STATUSES], description: 'resolved: done and verified; blocked: a blocker stops the rest; lifted: the user lifted it in words; not-an-order: the prompt only mentioned the phrase.' },
         reason: { type: 'string', maxLength: REASON_MAX, description: 'One line the user reads beside the status.' },
-        noRulings: { type: 'boolean', description: 'true: you decided no fork alone in this run.' },
+        noRulings: { type: 'boolean', description: 'true: you took no ruling in this run.' },
       },
       required: ['status', 'reason'],
       additionalProperties: false,
@@ -46,16 +52,20 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: RULING_TOOL,
-    description: 'Logs a fork you decided for the user under god speed, in the pane they read. Example: {"name": "Legacy route", "text": "Kept /export behind export.legacy; delete the key to drop it.", "question": "Keep the old /export route?"}. Answers its number, e.g. "Logged R4; 4 rulings (4 live)."',
+    description: 'Logs a decision you took for the user that changes what they get, in the pane they read. Log it the moment you take it, before your next tool call. Only these kinds are rulings: scope (built more, less or other than asked), outward (left this machine or others see it: merge, deploy, release, pull request, post, message), loss (deleted or overwrote what cannot come back as it was), spend (money, paid runs or agents beyond what the ask needed), unchecked (a check skipped or a claim shipped unverified), behaviour (what the product\'s users see or feel), foundation (a contract, schema or design other work builds on). All else is craft, never logged: a name, format, flag, hidden default, file location, test setup, git mechanics. Test: shown the finished work, would the user ask "who told you to do that?" No: craft. Write each field in plain words for a reader who saw none of the work: no ids, no code names the user never used. Example: {"kind": "scope", "name": "No import", "asked": "export orders to CSV", "did": "built the export only; left out the import you did not ask for", "undo": "say add import", "reversal": "step"}. Answers its number, e.g. "Logged R4; 4 rulings (4 live)."',
     isDeferred: false,
     inputSchema: {
       type: 'object',
       properties: {
+        kind: { type: 'string', enum: [...KINDS], description: 'What the decision touches.' },
         name: { type: 'string', maxLength: NAME_MAX, description: `Its short name, ${NAME_WORDS} words at most.` },
-        text: { type: 'string', maxLength: RULING_MAX, description: 'The ruling in one sentence, with how to flip it.' },
-        question: { type: 'string', maxLength: QUESTION_MAX, description: 'The question you would have asked, or the thread the user left open: pins the ruling for their answer.' },
+        asked: { type: 'string', maxLength: ASKED_MAX, description: 'What the user asked for or would assume, in their words.' },
+        did: { type: 'string', maxLength: DID_MAX, description: 'What you did instead.' },
+        undo: { type: 'string', maxLength: UNDO_MAX, description: 'The one step that reverses it, or what is gone when nothing does.' },
+        reversal: { type: 'string', enum: [...REVERSALS], description: 'step: one step, nothing lost; rework: hours of work or money; never: cannot be reversed.' },
+        question: { type: 'string', maxLength: QUESTION_MAX, description: 'Pins the ruling for the user\'s answer when the user reserved this call or a rework or never ruling was taken without their word. Example: "Build the import too?"' },
       },
-      required: ['name', 'text'],
+      required: ['kind', 'name', 'asked', 'did', 'undo', 'reversal'],
       additionalProperties: false,
     },
   },
@@ -85,13 +95,13 @@ export const TOOL_TEXT = {
   offReason: `${OFF_TOOL} needs a reason: the one line the user reads beside the status.`,
   offAlready: 'God speed is already off; nothing changed.',
   offLifted: 'God speed is off. Ask the user at forks again.',
-  offNoRulings: `No ruling logged since god speed went on: log each fork you decided alone with ${RULING_TOOL}, then end again; if you decided none, end with noRulings true.`,
+  offNoRulings: `No ruling logged since god speed went on: log each ruling you took with ${RULING_TOOL}, a decision of one of its kinds, then end again; if you took none, end with noRulings true.`,
   /** The end with the work: the rulings and pinned questions the report leads with, one line each. */
   offReport: (lines: readonly string[]): string => (lines.length === 0
     ? 'God speed is off. Write the report now; from the next request on, ask the user at forks again.'
     : ['God speed is off. Write the report now, leading with these rulings and pinned questions; from the next request on, ask the user at forks again.', ...lines].join('\n')),
-  /** One ruling of the run as the end lists it, with the item it is still pinned as. */
-  offRuling: (id: string, name: string, text: string, pinned?: { item: string; question: string }): string => `- ${id} ${name}: ${text}${pinned === undefined ? '' : ` (pinned as ${pinned.item}: ${pinned.question})`}`,
+  /** One ruling of the run as the end lists it (its `rulingLine`), with the item it is still pinned as. */
+  offRuling: (line: string, pinned?: { item: string; question: string }): string => `- ${line}${pinned === undefined ? '' : ` (pinned as ${pinned.item}: ${pinned.question})`}`,
   /** An item still pinned whose ruling is not among the run's, as the end lists it. */
   offPinned: (heading: string, text: string, ruling?: string): string => `- ${heading}: ${text}${ruling === undefined ? '' : ` (meanwhile: ${ruling})`}`,
   offUnread: 'The rulings log could not be read: lead the report with the rulings you logged in this run and the questions still pinned.',
@@ -101,7 +111,11 @@ export const TOOL_TEXT = {
   rulingSubAgent: 'Only the main chat logs rulings; return the ruling to your parent instead.',
   rulingOff: 'God speed is off: put the decision in your reply, or ask the user.',
   rulingNoName: `${RULING_TOOL} needs name: the ruling's short name, ${NAME_WORDS} words at most.`,
-  rulingNoText: `${RULING_TOOL} needs text: the ruling in one sentence.`,
+  rulingNoKind: `${RULING_TOOL} needs kind: ${KINDS.slice(0, -1).join(', ')} or ${KINDS[KINDS.length - 1]}. A decision that fits none is craft: do not log it.`,
+  rulingNoAsked: `${RULING_TOOL} needs asked: what the user asked for or would assume, in their words.`,
+  rulingNoDid: `${RULING_TOOL} needs did: what you did instead.`,
+  rulingNoUndo: `${RULING_TOOL} needs undo: the one step that reverses it, or what is gone when nothing does.`,
+  rulingNoReversal: `${RULING_TOOL} needs reversal: ${REVERSALS.slice(0, -1).join(', ')} or ${REVERSALS[REVERSALS.length - 1]}.`,
   rulingLogged: (id: string, count: string): string => `Logged ${id}; ${count}.`,
   rulingPinned: (id: string, item: string, count: string): string => `Logged ${id} and pinned it as ${item} for the user's answer; ${count}.`,
   rulingUnlogged: (item: string, count: string): string => `Pinned ${item}; ${count}. Its ruling could not be logged; name it in your report.`,
@@ -120,5 +134,5 @@ export const TOOL_TEXT = {
   stickyEmpty: 'the sticky is empty',
   stickyOpen: (items: readonly string[]): string => `open: ${items.join(', ')}`,
 
-  ask: `God speed is on: decide this fork yourself and log it with ${RULING_TOOL}, the question in its question field.`,
+  ask: `God speed is on: decide this yourself. A ruling, one of ${RULING_TOOL}'s kinds, is logged there, the question in its question field when the user reserved the call or the ruling is rework or never; craft is decided silently.`,
 } as const;
