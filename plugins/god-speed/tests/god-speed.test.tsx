@@ -5,13 +5,14 @@ import { describe, expect, mock, test, type Engine } from 'claude-code/testing';
 
 const T0 = 1_800_000_000_000;
 const TOOL = 'mcp__god-speed__god_speed_off';
-const ADD = 'mcp__god-speed__god_speed_sticky_add';
-const REMOVE = 'mcp__god-speed__god_speed_sticky_remove';
-const RULING = 'mcp__god-speed__god_speed_ruling_add';
+const RULING = 'mcp__god-speed__god_speed_ruling';
+const ANSWER = 'mcp__god-speed__god_speed_answer';
+/** The characters every main chat carries for the tools: name, description and inputSchema JSON of each, together. */
+const TOOLS_BUDGET = 2200;
 const RULINGS_FILE = '/home-test/.local/state/god-speed/rulings.sess-1.jsonl';
 const AT0 = '2027-01-15T08:00:00.000Z';
 const PANE = { plugin: 'god-speed', component: 'Pane', requestId: 'sticky', surface: 'terminal', props: { title: 'Sticky', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} } } as const;
-const PINNED_HEAD = 'Still on the sticky, waiting on the user; take each off with god_speed_sticky_remove once the user answers it:';
+const PINNED_HEAD = 'Still on the sticky, waiting on the user; take each off with god_speed_answer once the user answers it:';
 /** The law's first line over 80 characters is what the context is searched for. */
 const NEEDLE = 'Decide every fork yourself and carry the work to done; report what you decided and why, once, at the end.';
 const LAW_FILE = `---\nname: god-speed\ndescription: test law\n---\n\n# The law\n\n${NEEDLE}\n`;
@@ -42,6 +43,7 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   const toasts: string[] = [];
   const statuses: (string | undefined)[] = [];
   const tools: string[] = [];
+  const specs: { name: string; description: string; inputSchema: unknown }[] = [];
   const prompts: { text: string; context: readonly string[] | undefined }[] = [];
   // Files written, or set by a test, read back with a version a conditional write must match; any other read is the law.
   const versions = new Map<string, number>();
@@ -76,7 +78,7 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   on('ui.close', async (_$, e) => { panes.delete(e.id); paneLog.push(`close ${e.id}`); return { value: undefined } as never; });
   on('ui.invalidate', async (_$, e) => { invalidated.push(e.event); return { value: undefined } as never; });
   on('ui.log', async (_$, e) => { if (e.to !== 'debug') screen.push(e.text); return { value: undefined } as never; });
-  on('tool.register', async (_$, e) => { tools.push(e.name); return { value: { tool: `mcp__god-speed__${e.name}` } } as never; });
+  on('tool.register', async (_$, e) => { tools.push(e.name); specs.push(e); return { value: { tool: `mcp__god-speed__${e.name}` } } as never; });
   on('command.register', async (_$, e) => {
     registered.push(e.name);
     if (held !== undefined) return { deny: `"/${e.name}" refused: it is the user's /${e.name}` } as never;
@@ -94,7 +96,7 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   on('classic.SessionStart', async () => ({}));
   on('turn.start', async (_$, e) => ({ turnId: e.turnId }));
   on('turn.complete', async () => ({ text: '' }));
-  return { clock, files, reads, toasts, statuses, tools, prompts, screen, registered, rows, invalidated, api, looks: () => looks, panes, paneLog };
+  return { clock, files, reads, toasts, statuses, tools, specs, prompts, screen, registered, rows, invalidated, api, looks: () => looks, panes, paneLog };
 }
 
 type World = ReturnType<typeof world>;
@@ -179,7 +181,9 @@ describe('god speed', () => {
     expect(await band($)).toEqual([]);
     expect(w.statuses).toEqual([]);
     expect(w.files.get(STATE_FILE)).toBe('{"version":1,"state":"off","since":null,"by":null,"status":null,"reason":null}\n');
-    expect(w.tools).toEqual(['god_speed_off', 'god_speed_sticky_add', 'god_speed_sticky_remove', 'god_speed_ruling_add']);
+    expect(w.tools).toEqual(['god_speed_off', 'god_speed_ruling', 'god_speed_answer']);
+    const size = w.specs.reduce((n, t) => n + t.name.length + t.description.length + JSON.stringify(t.inputSchema).length, 0);
+    expect({ size, isWithin: size <= TOOLS_BUDGET }).toEqual({ size, isWithin: true });
     await start($);
     expect(w.registered).toEqual(['god-speed', 'god-speed']);
     expect(w.invalidated).toEqual([]);
@@ -317,7 +321,9 @@ describe('god speed', () => {
     await say($, 'god speed');
     expect(await $.tool.run({ tool: TOOL, reason: 'no status' } as never)).toEqual({ deny: 'god_speed_off needs a status: resolved, blocked, lifted or not-an-order.' });
     expect((await command($, 'status')).text).toBe('God speed is on: for <1m, 1 request.');
-    expect(await $.tool.run({ tool: TOOL, status: 'resolved', reason: 'export built, 214 tests pass' } as never)).toEqual({ result: 'God speed is off. Write the report now; from the next request on, ask the user at forks again.', text: 'God speed is off. Write the report now; from the next request on, ask the user at forks again.', content: [{ type: 'text', text: 'God speed is off. Write the report now; from the next request on, ask the user at forks again.' }] });
+    expect(await $.tool.run({ tool: TOOL, status: 'resolved', reason: 'export built, 214 tests pass' } as never)).toEqual({ deny: 'No ruling logged since god speed went on: log each fork you decided alone with god_speed_ruling, then end again; if you decided none, end with noRulings true.' });
+    expect((await command($, 'status')).text).toBe('God speed is on: for <1m, 1 request.');
+    expect(await $.tool.run({ tool: TOOL, status: 'resolved', reason: 'export built, 214 tests pass', noRulings: true } as never)).toEqual({ result: 'God speed is off. Write the report now; from the next request on, ask the user at forks again.', text: 'God speed is off. Write the report now; from the next request on, ask the user at forks again.', content: [{ type: 'text', text: 'God speed is off. Write the report now; from the next request on, ask the user at forks again.' }] });
     expect(w.toasts).toEqual(['⚡ God speed on, turned on by you', '○ God speed off, resolved: export built, 214 tests pass']);
     expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"off","since":"${new Date(T0).toISOString()}","by":"model","status":"resolved","reason":"export built, 214 tests pass"}\n`);
     expect(w.rows.filter((r) => r.event === 'off')).toEqual([{ level: 'info', event: 'off', detail: { by: 'model', status: 'resolved', reason: 'export built, 214 tests pass' } }]);
@@ -350,7 +356,7 @@ describe('god speed', () => {
     world(on);
     await start($);
     await say($, 'god speed');
-    await $.tool.run({ tool: TOOL, status: 'blocked', reason: 'needs the signing key' } as never);
+    await $.tool.run({ tool: TOOL, status: 'blocked', reason: 'needs the signing key', noRulings: true } as never);
     expect((await bandNodes($, 120)).find((n) => n.text === 'blocked just now')!.props).toEqual({ bold: true, color: 'error', wrap: 'truncate' });
     await press($, 'god-speed-on');
     expect(await band($, 60)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'on <1m', ' · ', '0 requests', '  ', '[lift]']);
@@ -548,47 +554,86 @@ describe('god speed', () => {
     await command($, 'on');
     expect(await band($)).toEqual([]);
   });
-  test('the sticky pins items into a pane it opens unasked, logs each ruling with the user\'s verdict, and keeps the pane while rulings stand', async ($, on) => {
+  test('every tool is offered to the main chat from its first request, god speed on or off, and never to a sub-agent', async ($, on) => {
+    world(on);
+    await start($);
+    expect([await offered($, TOOL), await offered($, RULING), await offered($, ANSWER)]).toEqual([true, true, true]);
+    expect([await offered($, TOOL, 'a1'), await offered($, RULING, 'a1'), await offered($, ANSWER, 'a1')]).toEqual([false, false, false]);
+    await command($, 'on');
+    expect([await offered($, TOOL), await offered($, RULING), await offered($, ANSWER)]).toEqual([true, true, true]);
+    expect([await offered($, TOOL, 'a1'), await offered($, RULING, 'a1'), await offered($, ANSWER, 'a1')]).toEqual([false, false, false]);
+    await command($, 'off');
+    expect([await offered($, TOOL), await offered($, RULING), await offered($, ANSWER)]).toEqual([true, true, true]);
+  });
+
+  test('a main-chat question call under god speed is refused; off, or from a sub-agent, it runs', async ($, on) => {
+    world(on);
+    await start($);
+    const ask = { tool: 'AskUserQuestion', questions: [{ question: 'Which port?' }] };
+    expect(await $.tool.call(ask as never)).toEqual({ result: 'output: god speed' });
+    await say($, 'god speed');
+    expect(await $.tool.call(ask as never)).toEqual({ deny: 'God speed is on: decide this fork yourself and log it with god_speed_ruling, the question in its question field.' });
+    expect(await $.tool.call({ ...ask, agentId: 'a1' } as never)).toEqual({ result: 'output: god speed' });
+  });
+
+  test('a ruling with a question pins it into a pane it opens unasked, the answer logs the verdict, and the end lists the run', async ($, on) => {
     const w = world(on);
     await start($);
     expect(w.paneLog).toEqual([]);
     await say($, 'god speed');
-    const pinned = 'Pinned S1; 1 on the sticky. Logged its ruling as R1.';
-    expect(await $.tool.run({ tool: ADD, kind: 'question', text: 'Keep the old route?', ruling: 'kept it behind a flag', name: 'Route flag' } as never)).toEqual({ result: pinned, text: pinned, content: [{ type: 'text', text: pinned }] });
+    const pinned = "Logged R1 and pinned it as S1 for the user's answer; 1 on the sticky.";
+    expect(await $.tool.run({ tool: RULING, name: 'Route flag', text: 'kept it behind a flag', question: 'Keep the old route?' } as never)).toEqual({ result: pinned, text: pinned, content: [{ type: 'text', text: pinned }] });
     expect(w.paneLog).toEqual(['open sticky Sticky']);
-    expect((await $.tool.run({ tool: ADD, kind: 'thread', text: 'The signing key is missing.' } as never)).result).toBe('Pinned S2; 2 on the sticky.');
+    expect((await $.tool.run({ tool: RULING, name: 'Signing key', text: 'built unsigned', question: 'The signing key is missing: send it?' } as never)).result).toBe("Logged R2 and pinned it as S2 for the user's answer; 2 on the sticky.");
     expect(w.paneLog).toEqual(['open sticky Sticky']);
-    expect(await pane($)).toEqual(['Needs you', 'S1 · question', 'Keep the old route?', 'kept it behind a flag (dim)', 'S2 · thread', 'The signing key is missing.']);
-    expect(await band($, 140)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'on <1m', ' · ', '2 on the sticky', ' · ', '1 ruling (1 live)', ' · ', '1 request', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
-    expect(await $.tool.run({ tool: REMOVE, id: 7, outcome: 'x' } as never)).toEqual({ deny: 'S7 is not on the sticky; open: S1, S2.' });
-    expect(await $.tool.run({ tool: REMOVE, id: 1, outcome: 'x' } as never)).toEqual({ deny: 'S1 carried a ruling: say whether the user kept it or flipped it, verdict "kept" or "flipped".' });
-    expect((await $.tool.run({ tool: REMOVE, id: 1, outcome: 'user said drop it: removed the route', verdict: 'flipped' } as never)).result).toBe('Took S1 off; 1 on the sticky. R1 flipped by the user.');
-    expect((await $.tool.run({ tool: REMOVE, id: 2, outcome: 'user sent the key' } as never)).result).toBe('Took S2 off; the sticky is empty.');
-    expect(w.paneLog).toEqual(['open sticky Sticky']);
-    expect((await $.tool.run({ tool: RULING, name: 'Port choice', text: 'Port 8080.' } as never)).result).toBe('Logged R2; 2 rulings (1 live).');
+    expect(await pane($)).toEqual(['Needs you', 'S1 · question', 'Keep the old route?', 'kept it behind a flag (dim)', 'S2 · question', 'The signing key is missing: send it?', 'built unsigned (dim)']);
+    expect(await band($, 140)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'on <1m', ' · ', '2 on the sticky', ' · ', '2 rulings (2 live)', ' · ', '1 request', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
+    expect(await $.tool.run({ tool: ANSWER, id: 7, outcome: 'x' } as never)).toEqual({ deny: 'S7 is not on the sticky; open: S1, S2.' });
+    expect(await $.tool.run({ tool: ANSWER, id: 1, outcome: 'x' } as never)).toEqual({ deny: 'S1 carried a ruling: say whether the user kept it or flipped it, verdict "kept" or "flipped".' });
+    expect((await $.tool.run({ tool: ANSWER, id: 1, outcome: 'user said drop it: removed the route', verdict: 'flipped' } as never)).result).toBe('Took S1 off; 1 on the sticky. R1 flipped by the user.');
+    expect((await $.tool.run({ tool: RULING, name: 'Port choice', text: 'Port 8080.' } as never)).result).toBe('Logged R3; 3 rulings (2 live).');
     expect(w.files.get(RULINGS_FILE)).toBe([
       `{"at":"${AT0}","id":1,"kind":"ruling","name":"Route flag","text":"kept it behind a flag","sticky":1}`,
+      `{"at":"${AT0}","id":2,"kind":"ruling","name":"Signing key","text":"built unsigned","sticky":2}`,
       `{"at":"${AT0}","kind":"answer","ruling":1,"verdict":"flipped","outcome":"user said drop it: removed the route"}`,
-      `{"at":"${AT0}","id":2,"kind":"ruling","name":"Port choice","text":"Port 8080."}`,
+      `{"at":"${AT0}","id":3,"kind":"ruling","name":"Port choice","text":"Port 8080."}`,
     ].join('\n') + '\n');
-    expect(await pane($)).toEqual(['Needs you', 'Nothing waits on you. (dim)', 'Rulings', 'R2 · Port choice', '  Port 8080. (dim)', 'R1 flipped by you · Route flag (dim) (struck)', '  kept it behind a flag (dim)']);
-    expect(await band($, 120)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'on <1m', ' · ', '2 rulings (1 live)', ' · ', '1 request', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
-    expect((await $.tool.run({ tool: ADD, kind: 'question', text: 'Rename it?', ruling: 'kept the name', name: 'Name kept' } as never)).result).toBe('Pinned S3; 1 on the sticky. Logged its ruling as R3.');
-    expect(await pane($)).toEqual(['Needs you', 'S3 · question', 'Rename it?', 'kept the name (dim)', 'Rulings', 'R2 · Port choice', '  Port 8080. (dim)', 'R1 flipped by you · Route flag (dim) (struck)', '  kept it behind a flag (dim)']);
-    expect((await $.tool.run({ tool: REMOVE, id: 3, outcome: 'user agreed', verdict: 'kept' } as never)).result).toBe('Took S3 off; the sticky is empty. R3 kept.');
-    expect((await pane($)).slice(3, 5)).toEqual(['R3 kept · Name kept (dim)', '  kept the name (dim)']);
+    expect(await pane($)).toEqual(['Needs you', 'S2 · question', 'The signing key is missing: send it?', 'built unsigned (dim)', 'Rulings', 'R3 · Port choice', '  Port 8080. (dim)', 'R1 flipped by you · Route flag (dim) (struck)', '  kept it behind a flag (dim)']);
+    const report = [
+      'God speed is off. Write the report now, leading with these rulings and pinned questions; from the next request on, ask the user at forks again.',
+      '- R1 Route flag: kept it behind a flag',
+      '- R2 Signing key: built unsigned (pinned as S2: The signing key is missing: send it?)',
+      '- R3 Port choice: Port 8080.',
+    ].join('\n');
+    expect((await $.tool.run({ tool: TOOL, status: 'blocked', reason: 'needs the signing key' } as never)).result).toBe(report);
+    expect((await $.tool.run({ tool: ANSWER, id: 2, outcome: 'user sent the key: signed it', verdict: 'flipped' } as never)).result).toBe('Took S2 off; the sticky is empty. R2 flipped by the user.');
+    expect(w.paneLog).toEqual(['open sticky Sticky']);
   });
 
-  test('the ruling tool: offered only while on, appended to the session file a start reads back, lines that do not parse skipped', async ($, on) => {
+  test('the end lists only the rulings logged since god speed last went on, with older items still pinned', async ($, on) => {
+    const w = world(on);
+    await start($);
+    await say($, 'god speed');
+    await $.tool.run({ tool: RULING, name: 'Old pin', text: 'went with A', question: 'A or B?' } as never);
+    await $.tool.run({ tool: TOOL, status: 'resolved', reason: 'done' } as never);
+    await w.clock.advance(60_000);
+    await say($, 'next task, god speed');
+    expect(await $.tool.run({ tool: TOOL, status: 'resolved', reason: 'done' } as never)).toEqual({ deny: 'No ruling logged since god speed went on: log each fork you decided alone with god_speed_ruling, then end again; if you decided none, end with noRulings true.' });
+    await $.tool.run({ tool: RULING, name: 'New one', text: 'went with C' } as never);
+    expect((await $.tool.run({ tool: TOOL, status: 'resolved', reason: 'done' } as never)).result).toBe(['God speed is off. Write the report now, leading with these rulings and pinned questions; from the next request on, ask the user at forks again.', '- R2 New one: went with C', '- S1 · question: A or B? (meanwhile: went with A)'].join('\n'));
+  });
+
+  test('the ruling tool: refused while off, appended to the session file a start reads back, lines that do not parse skipped', async ($, on) => {
     const w = world(on);
     const old = '{"at":"2026-12-12T10:04:00Z","id":5,"kind":"ruling","text":"Kept the window.","flip":"delete compact.window"}';
     w.files.set(RULINGS_FILE, `${old}\nnot json\n{"at":"x","kind":"ruling"`);
     await start($);
+    // One ruling in the log opens the pane with god speed off.
     expect(w.paneLog).toEqual(['open sticky Sticky']);
-    expect(await offered($, RULING)).toBe(false);
-    expect(await $.tool.run({ tool: RULING, name: 'n', text: 'x' } as never)).toEqual({ deny: 'God speed is off: put the decision in your reply instead of logging it.' });
+    expect(await $.tool.run({ tool: RULING, name: 'n', text: 'x' } as never)).toEqual({ deny: 'God speed is off: put the decision in your reply, or ask the user.' });
+    expect(await $.tool.run({ tool: RULING, name: 'n', text: 'x', question: 'q?' } as never)).toEqual({ deny: 'God speed is off: put the decision in your reply, or ask the user.' });
+    expect(await pane($)).toEqual(['Needs you', 'Nothing waits on you. (dim)', 'Rulings', 'R5 · Kept the window.', '  Kept the window. (dim)']);
     await command($, 'on');
-    expect([await offered($, RULING), await offered($, RULING, 'a1')]).toEqual([true, false]);
     expect(await $.tool.run({ tool: RULING, name: 'n', text: 'x', agentId: 'a1' } as never)).toEqual({ deny: 'Only the main chat logs rulings; return the ruling to your parent instead.' });
     expect((await $.tool.run({ tool: RULING, name: 'Port choice', text: 'Port 8080.' } as never)).result).toBe('Logged R6; 2 rulings (2 live).');
     expect(w.files.get(RULINGS_FILE)).toBe(`${old}\nnot json\n{"at":"x","kind":"ruling"\n{"at":"${AT0}","id":6,"kind":"ruling","name":"Port choice","text":"Port 8080."}\n`);
@@ -598,30 +643,35 @@ describe('god speed', () => {
     expect(w.rows.filter((r) => r.event === 'rulings-lines-skipped')).toEqual([{ level: 'warning', event: 'rulings-lines-skipped', detail: { path: RULINGS_FILE, skipped: 2 } }]);
   });
 
-  test('the sticky tools: offered while on or while items wait, never to a sub-agent, which is refused', async ($, on) => {
-    world(on);
+  test('one ruling logged opens the pane with no item pinned', async ($, on) => {
+    const w = world(on);
     await start($);
-    expect([await offered($, ADD), await offered($, REMOVE)]).toEqual([false, false]);
-    expect(await $.tool.run({ tool: ADD, kind: 'question', text: 'x' } as never)).toEqual({ deny: 'God speed is off: ask the user in your reply instead of pinning it.' });
+    await say($, 'god speed');
+    expect(w.paneLog).toEqual([]);
+    await $.tool.run({ tool: RULING, name: 'Port choice', text: 'Port 8080.' } as never);
+    expect(w.paneLog).toEqual(['open sticky Sticky']);
+    expect(await pane($)).toEqual(['Needs you', 'Nothing waits on you. (dim)', 'Rulings', 'R1 · Port choice', '  Port 8080. (dim)']);
+  });
+
+  test('a pinned item is answered with god speed off, never by a sub-agent', async ($, on) => {
+    const w = world(on);
+    await start($);
+    expect(await $.tool.run({ tool: ANSWER, id: 1, outcome: 'x' } as never)).toEqual({ deny: 'S1 is not on the sticky; the sticky is empty.' });
     await command($, 'on');
-    expect([await offered($, ADD), await offered($, REMOVE)]).toEqual([true, true]);
-    expect([await offered($, ADD, 'a1'), await offered($, REMOVE, 'a1')]).toEqual([false, false]);
+    await $.tool.run({ tool: RULING, name: 'Port choice', text: '8080', question: 'Which port?' } as never);
     const refusal = { deny: 'Only the main chat keeps the sticky; return the question to your parent instead.' };
-    expect(await $.tool.run({ tool: ADD, kind: 'question', text: 'x', agentId: 'a1' } as never)).toEqual(refusal);
-    await $.tool.run({ tool: ADD, kind: 'question', text: 'Which port?' } as never);
-    expect(await $.tool.run({ tool: REMOVE, id: 1, outcome: 'x', agentId: 'a1' } as never)).toEqual(refusal);
+    expect(await $.tool.run({ tool: ANSWER, id: 1, outcome: 'x', verdict: 'kept', agentId: 'a1' } as never)).toEqual(refusal);
     await $.tool.run({ tool: TOOL, status: 'lifted', reason: 'user said stop' } as never);
-    expect([await offered($, ADD), await offered($, REMOVE)]).toEqual([true, true]);
     expect(await band($, 120)).toEqual([' ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'off', ' · ', 'lifted on your word just now', ' · ', 'user said stop', ' · ', 'type god speed or /god-speed on']);
-    expect((await $.tool.run({ tool: REMOVE, id: 1, outcome: 'user said 8080' } as never)).result).toBe('Took S1 off; the sticky is empty.');
-    expect([await offered($, ADD), await offered($, REMOVE)]).toEqual([false, false]);
+    expect(w.paneLog).toEqual(['open sticky Sticky']);
+    expect((await $.tool.run({ tool: ANSWER, id: 1, outcome: 'user said 8080', verdict: 'kept' } as never)).result).toBe('Took S1 off; the sticky is empty. R1 kept.');
   });
 
   test('a start with items on the sticky reopens its pane; an empty one opens nothing', async ($, on) => {
     const w = world(on);
     await start($);
     await say($, 'god speed');
-    await $.tool.run({ tool: ADD, kind: 'thread', text: 'Deploy waits on the user.' } as never);
+    await $.tool.run({ tool: RULING, name: 'Deploy waits', text: 'built, not deployed', question: 'Deploy now?' } as never);
     w.panes.clear();
     await start($);
     expect(w.paneLog).toEqual(['open sticky Sticky', 'open sticky Sticky']);
@@ -629,27 +679,29 @@ describe('god speed', () => {
     expect(w.paneLog).toEqual(['open sticky Sticky', 'open sticky Sticky']);
   });
 
-  test('a main-chat resume reopens the pane while items wait; a start on an empty sticky closes the pane /clear left up', async ($, on) => {
+  test('a main-chat resume reopens the pane while items wait; a start with nothing logged closes the pane /clear left up', async ($, on) => {
     const w = world(on);
     await start($);
-    await say($, 'god speed');
-    await $.tool.run({ tool: ADD, kind: 'thread', text: 'Deploy waits on the user.' } as never);
-    w.panes.clear();
-    await $.classic.SessionStart({ source: 'compact', agent_id: 'a1' });
-    expect(w.paneLog).toEqual(['open sticky Sticky']);
-    await $.classic.SessionStart({ source: 'resume' });
-    expect(w.paneLog).toEqual(['open sticky Sticky', 'open sticky Sticky']);
-    await $.tool.run({ tool: REMOVE, id: 1, outcome: 'user deployed' } as never);
     w.panes.add('sticky');
     await $.classic.SessionStart({ source: 'clear' });
-    expect(w.paneLog).toEqual(['open sticky Sticky', 'open sticky Sticky', 'close sticky', 'close sticky']);
+    expect(w.paneLog).toEqual(['close sticky']);
+    await say($, 'god speed');
+    await $.tool.run({ tool: RULING, name: 'Deploy waits', text: 'built, not deployed', question: 'Deploy now?' } as never);
+    w.panes.clear();
+    await $.classic.SessionStart({ source: 'compact', agent_id: 'a1' });
+    expect(w.paneLog).toEqual(['close sticky', 'open sticky Sticky']);
+    await $.classic.SessionStart({ source: 'resume' });
+    expect(w.paneLog).toEqual(['close sticky', 'open sticky Sticky', 'open sticky Sticky']);
+    await $.tool.run({ tool: ANSWER, id: 1, outcome: 'user deployed', verdict: 'kept' } as never);
+    await $.classic.SessionStart({ source: 'resume' });
+    expect(w.paneLog).toEqual(['close sticky', 'open sticky Sticky', 'open sticky Sticky']);
   });
 
   test('after a main-chat compaction the owed line lists what is still on the sticky and the live rulings', async ($, on) => {
     const w = world(on);
     await start($);
     await say($, 'god speed');
-    await $.tool.run({ tool: ADD, kind: 'question', text: 'Keep the old route?', ruling: 'kept it behind a flag', name: 'Route flag' } as never);
+    await $.tool.run({ tool: RULING, name: 'Route flag', text: 'kept it behind a flag', question: 'Keep the old route?' } as never);
     await $.tool.run({ tool: RULING, name: 'Port choice', text: 'Port 8080.' } as never);
     expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual({ result: 'output: god speed' });
     w.api.answer = [...SUMMARY, { role: 'user', content: [{ type: 'text', text: LAW }] }];

@@ -2,6 +2,15 @@
 
 Every release of god-speed. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `god-speed--v<version>`, with a GitHub release carrying the section below.
 
+## [Unreleased]
+
+- fix: the model's ruling tools are offered to the main chat from its first request, god speed on or off; before, they were offered only while god speed was on, which a loop's first request never sees, so no model could call them. A call god speed does not allow is refused with one line; sub-agents still get none.
+- change: `god_speed_ruling_add` and `god_speed_sticky_add` are one tool, `god_speed_ruling` (`name`, `text`, optional `question` that pins the ruling for your answer), and `god_speed_sticky_remove` is `god_speed_answer`; no model could call the old names, so nothing migrates. The tool definitions are leaner, under 2,200 characters together.
+- feat: `god_speed_off` ending `resolved` or `blocked` answers with every ruling logged since god speed went on and every question still pinned, which the report leads with, and refuses an end with no ruling logged unless the call says `noRulings: true`.
+- feat: a main-chat `AskUserQuestion` call under god speed is refused, telling the model to decide the fork and log it with the question attached.
+- fix: a prompt that only talks about the phrase no longer turns god speed on: the phrase counts opening or closing the prompt's first or last line, and the `phrases` option follows the same rule.
+- feat: the law (0.10.0) has the model log each fork as it settles it, pin a question or an open thread through its ruling, and lead the report with what `god_speed_off` lists.
+
 ## [1.1.1] — 2026-12-19
 
 - fix: a prompt typed over a running turn and then pulled back no longer turns god speed on or adds a request; its effect waits until the transcript shows it delivered.

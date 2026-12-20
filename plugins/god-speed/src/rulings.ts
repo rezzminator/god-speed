@@ -3,7 +3,8 @@
 // file, appends each line this module words and draws the log in the Sticky pane.
 
 import { cells } from './band';
-import { field, length, NAME_WORDS, nameDeny, OUTCOME_MAX, RULING_MAX, VERDICTS, type GodSpeedSticky } from './sticky';
+import { field, length, stickyCountText, stickyHeading, stickyIdText, type GodSpeedSticky } from './sticky';
+import { NAME_MAX, NAME_WORDS, OUTCOME_MAX, QUESTION_MAX, RULING_MAX, TOOL_TEXT, VERDICTS } from './tools';
 
 export type RulingVerdict = 'kept' | 'flipped';
 export type RulingState = 'live' | RulingVerdict;
@@ -40,7 +41,7 @@ export function rulingsParse(text: string): RulingsLog {
       rulings.push({ id: e.id, at: e.at, name: isText(e.name) ? e.name : e.text.trim().split(/\s+/).slice(0, NAME_WORDS).join(' '), text: e.text, ...(e.sticky === undefined ? {} : { sticky: e.sticky as number }), state: 'live' });
       continue;
     }
-    const target = e.kind === 'answer' && isText(e.at) && VERDICTS.includes(e.verdict) && isText(e.outcome) ? rulings.find((r) => r.id === e.ruling) : undefined;
+    const target = e.kind === 'answer' && isText(e.at) && (VERDICTS as readonly unknown[]).includes(e.verdict) && isText(e.outcome) ? rulings.find((r) => r.id === e.ruling) : undefined;
     if (target === undefined) { skipped += 1; continue; }
     target.state = e.verdict as RulingVerdict;
     target.outcome = e.outcome as string;
@@ -71,20 +72,26 @@ export function rulingLogged(log: RulingsLog, entry: { name: string; text: strin
   const line = JSON.stringify({ at, id, kind: 'ruling', name: entry.name, text: entry.text, ...(entry.sticky === undefined ? {} : { sticky: entry.sticky }) }) + '\n';
   const ruling: Ruling = { id, at, name: entry.name, text: entry.text, ...(entry.sticky === undefined ? {} : { sticky: entry.sticky }), state: 'live' };
   const next = { ...log, rulings: [...log.rulings, ruling], next: id + 1 };
-  return { id, text: `Logged ${rulingIdText(id)}; ${rulingsCountText(next)}.`, line, next };
+  return { id, text: TOOL_TEXT.rulingLogged(rulingIdText(id), rulingsCountText(next)), line, next };
 }
 
-/** `god_speed_ruling_add`: logs one fork the model settled alone while god speed is on; the sticky's guards apply. */
-export function rulingAdd(log: RulingsLog, call: { agentId?: string; isOn: boolean; name: unknown; text: unknown; now: number }): { deny: string } | Logged {
-  if (call.agentId !== undefined) return { deny: 'Only the main chat logs rulings; return the ruling to your parent instead.' };
-  if (!call.isOn) return { deny: 'God speed is off: put the decision in your reply instead of logging it.' };
-  const text = field(call.text), name = field(call.name);
-  if (text === '') return { deny: 'god_speed_ruling_add needs text: the ruling in one sentence.' };
-  if (name === '') return { deny: 'god_speed_ruling_add needs name: the ruling\'s short name, 4 words at most.' };
-  const bad = nameDeny(name);
-  if (bad !== null) return { deny: bad };
-  if (length(text) > RULING_MAX) return { deny: `text is over ${RULING_MAX} characters; shorten it.` };
-  return rulingLogged(log, { name, text, now: call.now });
+/** A `god_speed_ruling` call, trimmed, its question '' when absent; a sub-agent, an off switch and a bad field are refused. */
+export function rulingCheck(call: { agentId?: string; isOn: boolean; name: unknown; text: unknown; question?: unknown }): { deny: string } | { name: string; text: string; question: string } {
+  if (call.agentId !== undefined) return { deny: TOOL_TEXT.rulingSubAgent };
+  if (!call.isOn) return { deny: TOOL_TEXT.rulingOff };
+  const text = field(call.text), name = field(call.name), question = field(call.question);
+  if (text === '') return { deny: TOOL_TEXT.rulingNoText };
+  if (name === '') return { deny: TOOL_TEXT.rulingNoName };
+  if (name.split(/\s+/).length > NAME_WORDS) return { deny: TOOL_TEXT.over('name', NAME_WORDS, 'words') };
+  if (length(name) > NAME_MAX) return { deny: TOOL_TEXT.over('name', NAME_MAX, 'characters') };
+  if (length(text) > RULING_MAX) return { deny: TOOL_TEXT.over('text', RULING_MAX, 'characters') };
+  if (length(question) > QUESTION_MAX) return { deny: TOOL_TEXT.over('question', QUESTION_MAX, 'characters') };
+  return { name, text, question };
+}
+
+/** The answer to a ruling logged with its question pinned as `item`, `pinned` items on the sticky after it. */
+export function rulingPinnedText(logged: { id: number }, item: number, pinned: number): string {
+  return TOOL_TEXT.rulingPinned(rulingIdText(logged.id), stickyIdText(item), stickyCountText(pinned));
 }
 
 /** The answer entry for a sticky item taken off with a verdict; null when no live ruling was pinned with that item. */
@@ -94,7 +101,7 @@ export function rulingAnswered(log: RulingsLog, call: { sticky: number; verdict:
   const outcome = Array.from(call.outcome.trim()).slice(0, OUTCOME_MAX).join('');
   const line = JSON.stringify({ at: new Date(call.now).toISOString(), kind: 'answer', ruling: target.id, verdict: call.verdict, outcome }) + '\n';
   const next = { ...log, rulings: log.rulings.map((r) => (r === target ? { ...r, state: call.verdict, outcome } : r)) };
-  return { text: `${rulingIdText(target.id)} ${call.verdict === 'kept' ? 'kept' : 'flipped by the user'}.`, line, next };
+  return { text: TOOL_TEXT.answerVerdict(rulingIdText(target.id), call.verdict), line, next };
 }
 
 /**
@@ -110,6 +117,28 @@ export function rulingLines(log: RulingsLog, sticky: GodSpeedSticky): string[] {
   const live = rulingsListed(log, sticky).filter((r) => r.state === 'live');
   if (live.length === 0) return [];
   return [['Rulings you took for the user that still stand; each holds until the user reverses it:', ...live.map((r) => `- ${rulingIdText(r.id)} ${r.name}: ${r.text}`)].join('\n')];
+}
+
+/**
+ * What `god_speed_off` lists at the end of the work: each ruling logged since god speed went on (`since`), then each
+ * item still pinned whose ruling is not among them, one line each. `count` is the rulings of the run: those logged, plus
+ * each item pinned with a ruling in the run whose log line failed, so a ruling the log lost never reads as none decided.
+ */
+export function rulingsEndLines(log: RulingsLog, sticky: GodSpeedSticky, since: number | null): { count: number; lines: string[] } {
+  const run = log.rulings.filter((r) => since === null || Date.parse(r.at) >= since);
+  const pinnedWith = (r: Ruling) => (r.state === 'live' && r.sticky !== undefined ? sticky.items.find((item) => item.id === r.sticky) : undefined);
+  const lines = run.map((r) => {
+    const item = pinnedWith(r);
+    return TOOL_TEXT.offRuling(rulingIdText(r.id), r.name, r.text, item === undefined ? undefined : { item: stickyIdText(item.id), question: item.text });
+  });
+  const shown = new Set(run.map(pinnedWith).filter((item) => item !== undefined).map((item) => item.id));
+  const logged = new Set(run.map((r) => r.sticky).filter((id) => id !== undefined));
+  let unlogged = 0;
+  for (const item of sticky.items) {
+    if (!shown.has(item.id)) lines.push(TOOL_TEXT.offPinned(stickyHeading(item), item.text, item.ruling));
+    if (item.ruling !== undefined && !logged.has(item.id) && (since === null || item.at >= since)) unlogged += 1;
+  }
+  return { count: run.length + unlogged, lines };
 }
 
 // ---- the pane: "Needs you" above "Rulings", laid out as plain data -------------------------------------------------

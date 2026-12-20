@@ -3,6 +3,7 @@ import { switchAnswered, switchOn } from './switch';
 import { phraseMatches } from './phrase';
 import { RULINGS_EMPTY, rulingLines, type RulingsLog } from './rulings';
 import { STICKY_EMPTY, stickyLines, type GodSpeedSticky } from './sticky';
+import { TOOL_TEXT } from './tools';
 
 // What the model reads about god speed, as context added to a main-chat prompt or tool result (never the system
 // prompt, which would rewrite the whole prompt cache), and the answer to a Skill call naming the god-speed skill.
@@ -113,4 +114,9 @@ export function skillRefusal(s: GodSpeed): string {
   return s.isOn
     ? 'God speed is already on in this chat and its law is already in your context; nothing to load.'
     : 'Only the user turns god speed on: by typing the phrase, /god-speed on or the band above the prompt.';
+}
+
+/** A main-chat AskUserQuestion call under god speed is refused, its fork the model's to decide and log; null lets it run. */
+export function askRefusal(s: GodSpeed, agentId: string | undefined): string | null {
+  return s.isOn && agentId === undefined ? TOOL_TEXT.ask : null;
 }

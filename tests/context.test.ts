@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lawBody, lawNeedle, messagesHoldText, promptContext, skillNamesGodSpeed, skillRefusal } from '../plugins/god-speed/src/context';
+import { askRefusal, lawBody, lawNeedle, messagesHoldText, promptContext, skillNamesGodSpeed, skillRefusal } from '../plugins/god-speed/src/context';
 import { DEFAULT_PHRASE, phrasesCompile } from '../plugins/god-speed/src/phrase';
 import { RULINGS_EMPTY, rulingsParse, type RulingsLog } from '../plugins/god-speed/src/rulings';
 import { STICKY_EMPTY, stickyLines, type GodSpeedSticky } from '../plugins/god-speed/src/sticky';
@@ -84,7 +84,7 @@ describe('context', () => {
     '{"at":"2026-12-12T10:05:00Z","id":2,"kind":"ruling","name":"Flag route","text":"kept behind a flag","sticky":1}',
   ].join('\n'));
   const RULED_LINE = 'Rulings you took for the user that still stand; each holds until the user reverses it:\n- R1 Window fallback: Kept the 100k window behind compact.window.';
-  const PINNED_LINE = 'Still on the sticky, waiting on the user; take each off with god_speed_sticky_remove once the user answers it:\n- S1 · question: Keep the old route? (meanwhile: kept behind a flag)';
+  const PINNED_LINE = 'Still on the sticky, waiting on the user; take each off with god_speed_answer once the user answers it:\n- S1 · question: Keep the old route? (meanwhile: kept behind a flag)';
   it.each([
     ['on, law gone', switchCompacted(say(OFF, 'god speed', 1).next), false, PINNED, [`God speed is on: the user turned it on earlier in this chat. Its law follows and binds until god speed ends; do not load the god-speed skill.`, LAW, PINNED_LINE]],
     ['on, law still there', switchCompacted(say(OFF, 'god speed', 1).next), true, PINNED, ['God speed is still on: its law, given earlier in this chat, still binds.', PINNED_LINE]],
@@ -147,6 +147,14 @@ describe('context', () => {
     ['god-speed-lite', false], ['godspeed', false], ['a:b:god-speed', false], [42, false],
   ])('Skill %j names the law: %s', (skill, expected) => {
     expect(skillNamesGodSpeed(skill)).toBe(expected);
+  });
+
+  it.each([
+    ['on, the main chat', switchOn(OFF, 'prompt', 1), undefined, 'God speed is on: decide this fork yourself and log it with god_speed_ruling, the question in its question field.'],
+    ['on, a sub-agent', switchOn(OFF, 'prompt', 1), 'a1', null],
+    ['off, the main chat', OFF, undefined, null],
+  ] as const)('an AskUserQuestion call %s is refused: %j', (_name, s, agentId, deny) => {
+    expect(askRefusal(s, agentId)).toBe(deny);
   });
 
   it('refuses a Skill load in both states', () => {

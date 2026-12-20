@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clip, paneLayout, RULINGS_EMPTY, rulingAdd, rulingAnswered, rulingLines, rulingLogged, rulingsCountText, rulingsFileBase, rulingsFileText, rulingsParse, type RulingsLog } from '../plugins/god-speed/src/rulings';
+import { clip, paneLayout, RULINGS_EMPTY, rulingAnswered, rulingCheck, rulingLines, rulingLogged, rulingPinnedText, rulingsCountText, rulingsEndLines, rulingsFileBase, rulingsFileText, rulingsParse, type RulingsLog } from '../plugins/god-speed/src/rulings';
 import { STICKY_EMPTY, type GodSpeedSticky } from '../plugins/god-speed/src/sticky';
 
 const NOW = Date.parse('2026-12-12T10:04:00Z');
@@ -7,7 +7,7 @@ const R1 = '{"at":"2026-12-12T10:04:00Z","id":1,"kind":"ruling","name":"Window f
 const R2 = '{"at":"2026-12-12T10:05:00Z","id":2,"kind":"ruling","name":"Legacy route","text":"Dropped the legacy route.","sticky":2}';
 const A2 = '{"at":"2026-12-12T10:09:00Z","kind":"answer","ruling":2,"verdict":"flipped","outcome":"user wants it back"}';
 const LOG = rulingsParse([R1, R2, A2].join('\n') + '\n');
-const add = (log: RulingsLog, call: Partial<Parameters<typeof rulingAdd>[1]>) => rulingAdd(log, { isOn: true, name: 'Port choice', text: 'Port 8080.', now: NOW, ...call });
+const check = (call: Partial<Parameters<typeof rulingCheck>[0]>) => rulingCheck({ isOn: true, name: 'Port choice', text: 'Port 8080.', ...call });
 
 describe('rulings', () => {
   it('reads rulings and their verdicts, skipping and counting every line that is not an entry', () => {
@@ -42,27 +42,35 @@ describe('rulings', () => {
   });
 
   it('logs a ruling as one exact line under the next id', () => {
-    const out = add(LOG, { name: '  Port choice ', text: '  Port 8080.  ' });
+    const out = rulingLogged(LOG, { name: 'Port choice', text: 'Port 8080.', now: NOW });
     expect(out).toEqual({ id: 3, text: 'Logged R3; 3 rulings (2 live).', line: '{"at":"2026-12-12T10:04:00.000Z","id":3,"kind":"ruling","name":"Port choice","text":"Port 8080."}\n', next: { ...LOG, next: 4, rulings: [...LOG.rulings, { id: 3, at: '2026-12-12T10:04:00.000Z', name: 'Port choice', text: 'Port 8080.', state: 'live' }] } });
-    expect(rulingsParse([R1, R2, A2].join('\n') + '\n' + (out as { line: string }).line)).toEqual((out as { next: RulingsLog }).next);
+    expect(rulingsParse([R1, R2, A2].join('\n') + '\n' + out.line)).toEqual(out.next);
     expect(rulingLogged(RULINGS_EMPTY, { name: 'Kept it', text: 'Kept it.', sticky: 4, now: NOW }).line).toBe('{"at":"2026-12-12T10:04:00.000Z","id":1,"kind":"ruling","name":"Kept it","text":"Kept it.","sticky":4}\n');
+    expect(rulingPinnedText({ id: 3 }, 2, 1)).toBe("Logged R3 and pinned it as S2 for the user's answer; 1 on the sticky.");
   });
 
   it.each([
     ['a sub-agent', { agentId: 'a1' }, 'Only the main chat logs rulings; return the ruling to your parent instead.'],
-    ['god speed off', { isOn: false }, 'God speed is off: put the decision in your reply instead of logging it.'],
-    ['no text', { text: ' ' }, 'god_speed_ruling_add needs text: the ruling in one sentence.'],
-    ['no name', { name: 7 }, "god_speed_ruling_add needs name: the ruling's short name, 4 words at most."],
+    ['god speed off', { isOn: false }, 'God speed is off: put the decision in your reply, or ask the user.'],
+    ['no text', { text: ' ' }, 'god_speed_ruling needs text: the ruling in one sentence.'],
+    ['no name', { name: 7 }, "god_speed_ruling needs name: the ruling's short name, 4 words at most."],
     ['a name of 5 words', { name: 'a b c d e' }, 'name is over 4 words; shorten it.'],
     ['a name past 40', { name: 'x'.repeat(41) }, 'name is over 40 characters; shorten it.'],
     ['text past 200', { text: 'x'.repeat(201) }, 'text is over 200 characters; shorten it.'],
+    ['a question past 300', { question: 'x'.repeat(301) }, 'question is over 300 characters; shorten it.'],
+    ['a question past 300 emoji', { question: '😀'.repeat(301) }, 'question is over 300 characters; shorten it.'],
   ])('refuses %s', (_name, call, deny) => {
-    expect(add(LOG, call)).toEqual({ deny });
+    expect(check(call)).toEqual({ deny });
   });
 
-  it('takes text at 200, a name at 4 words and at 40 characters', () => {
-    expect(add(RULINGS_EMPTY, { text: 'x'.repeat(200), name: 'y'.repeat(40) })).toMatchObject({ text: 'Logged R1; 1 ruling (1 live).' });
-    expect(add(RULINGS_EMPTY, { name: ' a  b c d ' })).toMatchObject({ text: 'Logged R1; 1 ruling (1 live).' });
+  it.each([
+    ['trimmed, no question', { name: '  Port choice ', text: '  Port 8080.  ' }, { name: 'Port choice', text: 'Port 8080.', question: '' }],
+    ['text at 200, a name at 40 characters', { text: 'x'.repeat(200), name: 'y'.repeat(40) }, { name: 'y'.repeat(40), text: 'x'.repeat(200), question: '' }],
+    ['a name at 4 words', { name: ' a  b c d ' }, { name: 'a  b c d', text: 'Port 8080.', question: '' }],
+    ['a question at 300 emoji', { question: '😀'.repeat(300) }, { name: 'Port choice', text: 'Port 8080.', question: '😀'.repeat(300) }],
+    ['a blank question', { question: '  ' }, { name: 'Port choice', text: 'Port 8080.', question: '' }],
+  ])('takes %s', (_name, call, out) => {
+    expect(check(call)).toEqual(out);
   });
 
   it('answers the live ruling pinned with a sticky item, and nothing else', () => {
@@ -78,6 +86,21 @@ describe('rulings', () => {
 
   it('words the live rulings for after a compaction', () => {
     expect(rulingLines(LOG, STICKY_EMPTY)).toEqual(['Rulings you took for the user that still stand; each holds until the user reverses it:\n- R1 Window fallback: Kept the window as a fallback.']);
+  });
+
+  it.each([
+    ['every ruling of a run with no since', null, STICKY_EMPTY, { count: 2, lines: ['- R1 Window fallback: Kept the window as a fallback.', '- R2 Legacy route: Dropped the legacy route.'] }],
+    ['only those at or after since', Date.parse('2026-12-12T10:05:00Z'), STICKY_EMPTY, { count: 1, lines: ['- R2 Legacy route: Dropped the legacy route.'] }],
+    ['none past since, an older pinned item still listed', Date.parse('2026-12-12T11:00:00Z'), { next: 3, items: [{ id: 2, kind: 'question', text: 'Drop the route?', ruling: 'Dropped the legacy route.', at: 1 }] }, { count: 0, lines: ['- S2 · question: Drop the route? (meanwhile: Dropped the legacy route.)'] }],
+    ['an item pinned in the run whose ruling the log lost counts', Date.parse('2026-12-12T11:00:00Z'), { next: 3, items: [{ id: 2, kind: 'question', text: 'Drop the route?', ruling: 'Dropped it.', at: Date.parse('2026-12-12T11:00:00Z') }] }, { count: 1, lines: ['- S2 · question: Drop the route? (meanwhile: Dropped it.)'] }],
+    ['an old thread without a ruling, pinned in the run, does not count', Date.parse('2026-12-12T11:00:00Z'), { next: 3, items: [{ id: 2, kind: 'thread', text: 'Key missing.', at: Date.parse('2026-12-12T11:30:00Z') }] }, { count: 0, lines: ['- S2 · thread: Key missing.'] }],
+  ] as const)('lists the end of the work: %s', (_name, since, sticky, out) => {
+    expect(rulingsEndLines(LOG, sticky as GodSpeedSticky, since)).toEqual(out);
+  });
+
+  it('lists a ruling pinned with an item still waiting once, on its own line', () => {
+    const sticky: GodSpeedSticky = { next: 4, items: [{ id: 2, kind: 'question', text: 'Drop the route?', ruling: 'Dropped the legacy route.', at: 1 }, { id: 3, kind: 'thread', text: 'Key missing.', at: 1 }] };
+    expect(rulingsEndLines(rulingsParse([R1, R2].join('\n')), sticky, null)).toEqual({ count: 2, lines: ['- R1 Window fallback: Kept the window as a fallback.', '- R2 Legacy route: Dropped the legacy route. (pinned as S2: Drop the route?)', '- S3 · thread: Key missing.'] });
   });
 
   it('counts rulings and the live ones', () => {
