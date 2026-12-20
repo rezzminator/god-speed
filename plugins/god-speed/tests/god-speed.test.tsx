@@ -717,6 +717,12 @@ describe('god speed', () => {
     expect(w.paneLog).toEqual(['close sticky', 'open sticky Sticky', 'open sticky Sticky']);
   });
 
+  test('a pane drawn before any start, as after a plugin reload, reads the rulings from their file', async ($, on) => {
+    const w = world(on);
+    w.files.set(RULINGS_FILE, `{"at":"${AT0}","id":1,"kind":"scope","name":"Route flag","asked":"asked for Route flag","did":"kept it behind a flag","undo":"say so","reversal":"step"}\n`);
+    expect(await pane($)).toEqual(['1 decision  SCOPE 1 ', 'Needs you', 'Nothing waits on you. (dim)', 'Decided', '▌ SCOPE · R1                  ↩ one step', '▌ Route flag', '▌   asked  asked for Route flag', '▌   did    kept it behind a flag', '▌   undo   say so']);
+  });
+
   test('after a main-chat compaction the owed line lists what is still on the sticky and the live rulings', async ($, on) => {
     const w = world(on);
     await start($);

@@ -628,7 +628,8 @@ export const register: Register = (on, config) => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e);
     const sticky = stickyRead(await read($, STICKY));
-    const log = rulingsKnown(st), path = st.rulings?.path ?? '';
+    // Loaded here too: a reloaded plugin draws before any start or tool call read the file.
+    const { log, path } = await rulingsLoad(st, $);
     if (sticky.items.length === 0 && log.rulings.length === 0) return <Box><Text dimColor>Nothing on the sticky.</Text></Box>;
     const layout = paneLayout(sticky, log, { columns: e.props.bodyColumns, rows: e.props.scroll.bodyRows, path });
     const row = (key: string, parts: PaneRow) => <Text key={key} wrap="truncate">{parts.map((part, i) => <Text key={`${i}`} {...paneProps(part)}>{part.text}</Text>)}</Text>;
