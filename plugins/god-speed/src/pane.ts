@@ -114,7 +114,7 @@ function noteCard(r: Ruling, columns: number): PaneCard {
   return { key: line.key, rows: [...line.rows, [{ text: BAR, style: 'bar' }, { text: clip(`  ${r.did}`, Math.max(1, columns - cells(BAR))), style: 'quiet' }]] };
 }
 
-/** A live ruling that kept a weight above step, in full: head, name, asked, did, undo; a legacy one as its note. */
+/** A live ruling in full: head, name, asked, did, undo; a legacy one as its note. */
 function fullCard(r: Ruling, columns: number): PaneCard {
   if (r.kind === undefined) return noteCard(r, columns);
   const kind = r.kind;
@@ -141,9 +141,8 @@ function tallyRow(log: RulingsLog, needing: number, columns: number): PaneRow {
 
 /**
  * The pane from the sticky and the log, `view.columns` wide and `view.rows` high. Pinned items stay full. The rulings
- * (never, rework, step; newest first inside a weight) keep their full card when the ruling is live and its weight is above
- * step or it is a legacy note; when the rows run short the cards fold to one line from the bottom, then are cut from the
- * bottom with the newest kept, the count left out shown as `older` on a line holding `view.path` whole.
+ * (never, rework, step; newest first inside a weight) keep their full card while live, a blank row between two full cards when room allows it for all; when the rows run
+ * short the blanks go first, then the cards fold to one line from the bottom (step first), then are cut from the bottom with the newest kept, the count left out shown as `older` on a line holding `view.path` whole.
  */
 export function paneLayout(sticky: GodSpeedSticky, log: RulingsLog, view: { columns: number; rows: number; path: string }): PaneLayout {
   const columns = Math.max(2, view.columns);
@@ -154,11 +153,15 @@ export function paneLayout(sticky: GodSpeedSticky, log: RulingsLog, view: { colu
   const room = view.rows - 1 - 1 - Math.max(1, needs.reduce((n, c) => n + c.rows.length, 0)) - 1;
   const newest = listed.reduce((id, r) => Math.max(id, r.id), 0);
   const line = listed.map((r) => lineCard(r, columns));
-  const forms = listed.map((r, i) => (r.state === 'live' && (r.kind === undefined || r.reversal !== 'step') ? fullCard(r, columns) : line[i]!));
+  const forms = listed.map((r, i) => (r.state === 'live' ? fullCard(r, columns) : line[i]!));
   const total = (shown: readonly number[]): number => shown.reduce((n, i) => n + forms[i]!.rows.length, 0);
   // The older line keeps the file's whole path, so it takes as many rows as that path wraps to.
   const olderRows = (shown: readonly number[]): number => (shown.length < listed.length ? rowsOf(paneOlderText(listed.length - shown.length, view.path), columns) : 0);
   const all = listed.map((_r, i) => i);
+  // One blank row between two full cards, only when every card fits full with them; else none, before any card folds.
+  const blank = (i: number, shown: readonly number[]): boolean => forms[i] !== line[i] && shown[shown.indexOf(i) + 1] !== undefined && forms[shown[shown.indexOf(i) + 1]!] !== line[shown[shown.indexOf(i) + 1]!];
+  const gaps = all.filter((i) => blank(i, all)).length;
+  const spaced = total(all) + gaps <= room;
   for (let i = listed.length - 1; i >= 0 && total(all) > room; i -= 1) forms[i] = line[i]!;
   let kept = all;
   while (total(kept) + olderRows(kept) > room) {
@@ -166,5 +169,7 @@ export function paneLayout(sticky: GodSpeedSticky, log: RulingsLog, view: { colu
     if (drop === undefined) break;
     kept = kept.filter((i) => i !== drop);
   }
-  return { tally: tallyRow(log, sticky.items.length, columns), needs, decided: kept.map((i) => forms[i]!), older: listed.length - kept.length };
+  const gap: PaneRow = [{ text: ' ', style: 'plain' }];
+  const decided = kept.map((i) => (spaced && blank(i, kept) ? { ...forms[i]!, rows: [...forms[i]!.rows, gap] } : forms[i]!));
+  return { tally: tallyRow(log, sticky.items.length, columns), needs, decided, older: listed.length - kept.length };
 }

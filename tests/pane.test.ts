@@ -45,7 +45,7 @@ describe('pane', () => {
   });
 
   const STEPS = [LEGACY, ...LEGACY_FLIPPED, entry(4, 4, 'scope', 'No import', 'step'), entry(5, 5, 'outward', 'Held deploy', 'step')];
-  it('orders the decided cards never, rework, step, newest first, and folds step, answered and legacy rulings to one line', () => {
+  it('orders the decided cards never, rework, step, newest first, every live one full with a blank row between full cards, answered ones a line', () => {
     const lines = [...STEPS, entry(6, 6, 'spend', 'Paid runs', 'rework'), entry(7, 7, 'loss', 'Dropped table', 'never')];
     expect(draw(STICKY_EMPTY, lines, 40, 40).decided).toEqual([
       '▌ LOSS · R7                ✕ cannot undo',
@@ -53,29 +53,46 @@ describe('pane', () => {
       '▌   asked  asked Dropped table',
       '▌   did    did Dropped table',
       '▌   undo   undo Dropped table',
+      ' ',
       '▌ SPEND · R6                    ↩ rework',
       '▌ Paid runs',
       '▌   asked  asked Paid runs',
       '▌   did    did Paid runs',
       '▌   undo   undo Paid runs',
-      '▌ OUTWARD R5 · Held deploy             ↩',
-      '▌ SCOPE R4 · No import                 ↩',
+      ' ',
+      '▌ OUTWARD · R5                ↩ one step',
+      '▌ Held deploy',
+      '▌   asked  asked Held deploy',
+      '▌   did    did Held deploy',
+      '▌   undo   undo Held deploy',
+      ' ',
+      '▌ SCOPE · R4                  ↩ one step',
+      '▌ No import',
+      '▌   asked  asked No import',
+      '▌   did    did No import',
+      '▌   undo   undo No import',
       '▌ NOTE R2 · Legacy route       ↺ flipped',
       '▌ NOTE R1 · Window fallback',
       '▌   Kept the window as a fallback.',
     ]);
   });
 
-  const TWO = [entry(6, 6, 'spend', 'Paid runs', 'rework'), entry(7, 7, 'loss', 'Dropped table', 'never')];
+  const THREE = [entry(5, 5, 'outward', 'Held deploy', 'step'), entry(6, 6, 'spend', 'Paid runs', 'rework'), entry(7, 7, 'loss', 'Dropped table', 'never')];
   // The pane above the decided cards costs 4 rows: tally, "Needs you", its empty line, "Decided".
   it.each([
-    ['room for exactly both full cards', 14, [5, 5], 0],
-    ['one row less folds the lower card to a line', 13, [5, 1], 0],
-    ['one row more changes nothing', 15, [5, 5], 0],
-  ])('folds from the bottom: %s', (_name, height, heights, older) => {
-    const out = paneLayout(STICKY_EMPTY, rulingsParse(TWO.join('\n')), { columns: 40, rows: height, path: PATH });
-    expect({ heights: out.decided.map((c) => c.rows.length), older: out.older }).toEqual({ heights, older });
-    expect(out.decided.map((c) => c.key)).toEqual(['R7', 'R6']);
+    ['room for all three full cards and both blank rows', 21, [6, 6, 5]],
+    ['one row less drops the blank rows, nothing folds', 20, [5, 5, 5]],
+    ['room for exactly the three full cards', 19, [5, 5, 5]],
+    ['one row less folds the step card first', 18, [5, 5, 1]],
+    ['room for exactly the two full cards and the line', 15, [5, 5, 1]],
+    ['one row less folds the rework card next', 14, [5, 1, 1]],
+    ['room for exactly the never card and two lines', 11, [5, 1, 1]],
+    ['one row less folds the never card last', 10, [1, 1, 1]],
+    ['one row more than the three lines changes nothing', 8, [1, 1, 1]],
+  ])('folds from the bottom: %s', (_name, height, heights) => {
+    const out = paneLayout(STICKY_EMPTY, rulingsParse(THREE.join('\n')), { columns: 40, rows: height, path: PATH });
+    expect({ heights: out.decided.map((c) => c.rows.length), older: out.older }).toEqual({ heights, older: 0 });
+    expect(out.decided.map((c) => c.key)).toEqual(['R7', 'R6', 'R5']);
   });
 
   it.each([

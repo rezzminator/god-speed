@@ -617,7 +617,7 @@ describe('god speed', () => {
     expect(await pane($)).toEqual([
       '3 decisions  SCOPE 3          1 need you', 'Needs you',
       '▌ SCOPE · S2                  ↩ one step', '▌ The signing key is missing: send it?', '▌   asked  asked for Signing key', '▌   did    built unsigned', '▌   undo   say so',
-      'Decided', '▌ SCOPE R3 · Port choice               ↩', '▌ SCOPE R1 · Route flag        ↺ flipped',
+      'Decided', '▌ SCOPE · R3                  ↩ one step', '▌ Port choice', '▌   asked  asked for Port choice', '▌   did    Port 8080.', '▌   undo   say so', '▌ SCOPE R1 · Route flag        ↺ flipped',
     ]);
     const report = [
       'God speed is off. Write the report now, leading with these rulings and pinned questions; from the next request on, ask the user at forks again.',
@@ -670,7 +670,7 @@ describe('god speed', () => {
     expect(w.paneLog).toEqual([]);
     await $.tool.run(rule('Port choice', 'Port 8080.', undefined) as never);
     expect(w.paneLog).toEqual(['open sticky Sticky']);
-    expect(await pane($)).toEqual(['1 decision  SCOPE 1 ', 'Needs you', 'Nothing waits on you. (dim)', 'Decided', '▌ SCOPE R1 · Port choice               ↩']);
+    expect(await pane($)).toEqual(['1 decision  SCOPE 1 ', 'Needs you', 'Nothing waits on you. (dim)', 'Decided', '▌ SCOPE · R1                  ↩ one step', '▌ Port choice', '▌   asked  asked for Port choice', '▌   did    Port 8080.', '▌   undo   say so']);
   });
 
   test('a pinned item is answered with god speed off, never by a sub-agent', async ($, on) => {
