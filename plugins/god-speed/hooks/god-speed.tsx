@@ -306,6 +306,9 @@ async function rulingsChange<T extends { line: string; next: RulingsLog }>(st: S
     if (written.isSet) {
       st.rulings = { session, path, log: out.next };
       await paneSync(st, $, 'rulingsChange');
+      // The engine keeps the pane's last drawing and the log is no $.state value: ask for the pane again.
+      try { $.ui.invalidate('ui.render'); }
+      catch (error) { fault(st, $, 'warning', 'sticky-pane-stale', 'rulingsChange', error, `god-speed: the sticky pane may keep its old rulings: ${message(error)}`); }
       return out;
     }
     if (attempt >= 4) throw new Error(`${path} kept changing under five appends in a row`);

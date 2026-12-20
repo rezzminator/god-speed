@@ -595,6 +595,7 @@ describe('god speed', () => {
     const pinned = "Logged R1 and pinned it as S1 for the user's answer; 1 on the sticky.";
     expect(await $.tool.run(rule('Route flag', 'kept it behind a flag', 'Keep the old route?') as never)).toEqual({ result: pinned, text: pinned, content: [{ type: 'text', text: pinned }] });
     expect(w.paneLog).toEqual(['open sticky Sticky']);
+    expect(w.invalidated.filter((event) => event === 'ui.render')).toEqual(['ui.render']);
     expect((await $.tool.run(rule('Signing key', 'built unsigned', 'The signing key is missing: send it?') as never)).result).toBe("Logged R2 and pinned it as S2 for the user's answer; 2 on the sticky.");
     expect(w.paneLog).toEqual(['open sticky Sticky']);
     expect(await pane($)).toEqual([
