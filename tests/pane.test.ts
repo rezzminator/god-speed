@@ -34,7 +34,7 @@ describe('pane', () => {
     const opened = new Set([paneFoldKey(ruling(6, 'Six')), SETTLED_KEY]);
     expect(linesOf(paneTree(STICKY_EMPTY, logOf(ruling(2, 'Two'), ruling(5, 'Five', { state: 'kept' }), ruling(6, 'Six')), view({ opened })))).toEqual([
       '2 to review', RULE,
-      '│ SixR6', '│ scope · just now', '│ you askeda', '│ you gotSix done', '│ to undou', '│ [ keep ]  [ undo ]', RULE, closed('Two', 'scope'), '  Two done', RULE,
+      '│ SixR6', '│ scope · just now', '│ you askeda', '│ you gotSix done', '│ to undou', '│ [ keep ]  [ undo ]  [ dismiss ]', RULE, closed('Two', 'scope'), '  Two done', RULE,
       '[ keep all 2 ]', '▾ 1 settled', closed('Five', '✓ kept'),
     ]);
   });

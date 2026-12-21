@@ -127,18 +127,23 @@ export const answerButton = (site: string, item: number): CardNode => labelled(`
 
 export type CardView = { columns: number; now: number; /** The site drawing it, in every button's key: one ruling may stand in two places. */ site: string; /** The key folding it; absent for a card that stays open. */ foldKey?: string; question?: string; /** False where the log does not hold the ruling, so no answer can be logged on it. */ canAnswer: boolean };
 
+/** The card's buttons: its answers, then `dismiss`, which folds a card that can fold and settles nothing. */
+const buttonsOf = (r: Ruling, view: CardView): CardNode[] => [
+  ...(view.canAnswer ? answersOf(r, view.site, view.question) : []),
+  ...(view.foldKey === undefined ? [] : [labelled(`${view.foldKey}:dismiss`, 'dismiss', { do: 'fold', key: view.foldKey })]),
+];
+
 /** A decision opened, `columns` wide: title, facts, the question it waits on, the labelled rows, the answers. */
 export function openCard(r: Ruling, view: CardView): CardNode {
   const id = rulingIdText(r.id), inner = Math.max(8, view.columns - FRAME_CELLS);
   const title = text(clip(r.name, inner - cells(id) - 2), { bold: true });
-  const answers = view.canAnswer ? answersOf(r, view.site, view.question) : [];
-  const shut = view.foldKey;
+  const shut = view.foldKey, buttons = buttonsOf(r, view);
   return column([
     row([shut === undefined ? title : button(shut, { do: 'fold', key: shut }, [title]), ...(view.canAnswer ? [text(id, { dimColor: true })] : [])], { justifyContent: 'space-between' }),
     row(factsOf(r, view.now)),
     ...(view.question === undefined ? [] : [text(view.question, { bold: true, color: 'warning', wrap: 'wrap' })]),
     ...fieldsOf(r).map((f) => row([box({ width: LABEL_CELLS, flexShrink: 0 }, [text(f.label, { dimColor: true })]), box({ flexShrink: 1, flexGrow: 1 }, [text(f.value, { wrap: 'wrap', ...f.props })])])),
-    ...(answers.length === 0 ? [] : [row(answers, { columnGap: 2 })]),
+    ...(buttons.length === 0 ? [] : [row(buttons, { columnGap: 2 })]),
   ], { borderStyle: 'round', ...(r.kind === undefined || r.state !== 'live' ? { borderDimColor: true } : { borderColor: KIND_TONE[r.kind] }), paddingX: 1, width: view.columns });
 }
 
@@ -146,7 +151,7 @@ export function openCard(r: Ruling, view: CardView): CardNode {
 export function openCardRows(r: Ruling, view: CardView): number {
   const inner = Math.max(8, view.columns - FRAME_CELLS);
   return 2 + 2 + (view.question === undefined ? 0 : wrappedRows(view.question, inner))
-    + fieldsOf(r).reduce((n, f) => n + wrappedRows(f.value, inner - LABEL_CELLS), 0) + (view.canAnswer && answersOf(r, view.site, view.question).length > 0 ? 1 : 0);
+    + fieldsOf(r).reduce((n, f) => n + wrappedRows(f.value, inner - LABEL_CELLS), 0) + (buttonsOf(r, view).length > 0 ? 1 : 0);
 }
 
 /** The button that answers `keep` for several decisions at once. */

@@ -17,7 +17,9 @@ user answers in words, which `god_speed_answer` records as a kept/flipped
 verdict on a pinned item, or by a press only they can make: `keep` logs the
 decision kept, `undo` and `answer` only fill the prompt, and an undo counts
 once they send it. A main-chat `AskUserQuestion` under god speed is refused.
-The band shows the state at all times. The same law ships as the standalone
+By default the band shows while god speed is on; while off, it shows only the
+model's outcome or a question waiting with the pane closed (option `band` in
+`plugins/god-speed/.claude-plugin/plugin.json`). The same law ships as the standalone
 skill `SKILL.md` for Claude Code, Codex and OpenCode.
 `README.md` is the behavioural spec.
 

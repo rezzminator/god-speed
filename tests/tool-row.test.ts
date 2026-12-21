@@ -41,8 +41,8 @@ describe('tool row', () => {
   it('opens a ruling to its card, answerable only where the log holds it', () => {
     const p = call('ruling', FIELDS, 'Logged R4; 1 ruling (1 live).');
     const card = ['│ scope · 5m ago', '│ you askedexport and import', '│ you gotthe import is not built', '│ to undobuild it too'];
-    expect(linesOf(draw(p, logOf(R4), STICKY_EMPTY, ['call:c1']))).toEqual(['● Decided for you', '     │ Export onlyR4', ...card, '│ [ keep ]  [ undo ]']);
-    expect(linesOf(draw(p, RULINGS_EMPTY, STICKY_EMPTY, ['call:c1']))).toEqual(['● Decided for you', '     │ Export only', '│ scope', ...card.slice(1)]);
+    expect(linesOf(draw(p, logOf(R4), STICKY_EMPTY, ['call:c1']))).toEqual(['● Decided for you', '     │ Export onlyR4', ...card, '│ [ keep ]  [ undo ]  [ dismiss ]']);
+    expect(linesOf(draw(p, RULINGS_EMPTY, STICKY_EMPTY, ['call:c1']))).toEqual(['● Decided for you', '     │ Export only', '│ scope', ...card.slice(1), '│ [ dismiss ]']);
   });
 
   const END = ['God speed is off. Write the report now.', '- R4 scope · Export only: x (undo: y)', '- R5 scope · Port 8080: x (undo: y) (pinned as S2: Which port?)', '- R6 scope · Old route gone: x', '- R8 scope · Lost: x', '- S7 · thread: Key missing.'].join('\n');
@@ -55,7 +55,7 @@ describe('tool row', () => {
 
   it('keeps every decision left to review by one press, and opens one in its place', () => {
     const row = draw(call('off', { status: 'blocked', reason: 'needs the key' }, '- R4 a\n- R7 b'), FULL, STICKY_EMPTY, ['call:c1:R4']);
-    expect(linesOf(row)).toEqual(['● God speed ended · blocked', '  ⎿  needs the key', '2 decisions taken for you', '│ Export onlyR4', '│ scope · 5m ago', '│ you askedexport and import', '│ you gotthe import is not built', '│ to undobuild it too', '│ [ keep ]  [ undo ]', closed('Of another run', 'scope'), '[ keep all 2 ]']);
+    expect(linesOf(row)).toEqual(['● God speed ended · blocked', '  ⎿  needs the key', '2 decisions taken for you', '│ Export onlyR4', '│ scope · 5m ago', '│ you askedexport and import', '│ you gotthe import is not built', '│ to undobuild it too', '│ [ keep ]  [ undo ]  [ dismiss ]', closed('Of another run', 'scope'), '[ keep all 2 ]']);
     expect(buttonsOf(row, (b) => b.press).get('call:c1:keep-all')).toEqual({ do: 'keep', ids: [4, 7] });
   });
 

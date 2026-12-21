@@ -2,7 +2,7 @@
   "name": "god-speed",
   "version": "1.1.1",
   "private": true,
-  "description": "A per-chat god speed switch for Claude Code that only you turn on: type \"god speed\", run /god-speed on or click the band, and the model decides every fork alone until you, or it, turn it off; a band above the prompt always shows which.",
+  "description": "A per-chat god speed switch for Claude Code that only you turn on: type \"god speed\", run /god-speed on or click the band, and the model decides every fork alone until you, or it, turn it off; a band above the prompt shows while it is on.",
   "type": "module",
   "license": "MIT",
   "engines": {
