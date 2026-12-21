@@ -77,7 +77,7 @@ function headRow(columns: number, left: PanePart[], mark: PanePart | undefined, 
   return mark === undefined ? row : [...row, { text: ' '.repeat(Math.max(2, columns - width(row) - cells(mark.text))), style: 'plain' }, mark];
 }
 
-const FIELD_ROWS = 2;
+const FIELD_ROWS = 4;
 
 /** Each field wrapped into `FIELD_ROWS` rows at most under the value column; the text past them is clipped with the ellipsis. */
 const fieldRows = (r: Ruling, columns: number, kind: RulingKind): PaneRow[] => FIELDS.flatMap((key) => {

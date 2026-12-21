@@ -29,16 +29,17 @@ describe('pane', () => {
   const LONG = (did: string) => entry(4, 4, 'scope', 'Long', 'step').replace('"did":"did Long"', `"did":${JSON.stringify(did)}`);
   it.each([
     ['a long did wraps to a second row under the value column', 'moved the reviews to the archive, deleted none', ['▌   did    moved the reviews to the', '▌          archive, deleted none']],
-    ['a very long did ends its second row with the ellipsis', 'moved the reviews to the archive and deleted nothing at all, kept every copy of each review in the old place', ['▌   did    moved the reviews to the', '▌          archive and deleted noth…']],
-  ])('draws a field on two rows at most: %s', (_name, did, expected) => {
+    ['a did of four rows is drawn whole', 'moved the reviews to the archive and deleted nothing at all, kept every copy of each review', ['▌   did    moved the reviews to the', '▌          archive and deleted', '▌          nothing at all, kept', '▌          every copy of each review']],
+    ['a very long did ends its fourth row with the ellipsis', 'moved the reviews to the archive and deleted nothing at all, kept every copy of each review in the old place', ['▌   did    moved the reviews to the', '▌          archive and deleted', '▌          nothing at all, kept', '▌          every copy of each revie…']],
+  ])('draws a field on four rows at most: %s', (_name, did, expected) => {
     const lines = draw(STICKY_EMPTY, [LONG(did)], 36, 40).decided;
-    expect(lines.slice(2, 5)).toEqual(['▌   asked  asked Long', ...expected]);
+    expect(lines.slice(2, 3 + expected.length)).toEqual(['▌   asked  asked Long', ...expected]);
   });
 
   it('folds a card with a wrapped field by its row count', () => {
     const did = 'moved the reviews to the archive and deleted nothing';
     const heights = (rows: number) => paneLayout(STICKY_EMPTY, rulingsParse(LONG(did)), { columns: 36, rows, path: PATH }).decided.map((c) => c.rows.length);
-    expect([heights(10), heights(9)]).toEqual([[6], [1]]);
+    expect([heights(11), heights(10)]).toEqual([[7], [1]]);
   });
 
   it('draws a pinned card in full, its question wrapped, and a pinned note without a ruling', () => {
