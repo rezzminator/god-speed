@@ -13,6 +13,7 @@ Every release of god-speed. Versions follow [semantic versioning](https://semver
 - feat: a main-chat `AskUserQuestion` call under god speed is refused, telling the model to decide the fork and log it with the question attached.
 - fix: a prompt that only talks about the phrase no longer turns god speed on: the phrase counts opening or closing the prompt's first or last line, and the `phrases` option follows the same rule.
 - feat: the law (0.10.0) has the model log each fork as it settles it, pin a question or an open thread through its ruling, and lead the report with what `god_speed_off` lists.
+- fix: the phrase typed while a turn runs turns god speed on as soon as the turn takes it in — at the next tool result or the turn's end — where before it waited for the next turn to start, so a long turn ran on with god speed off.
 
 ## [1.1.1] — 2026-12-19
 

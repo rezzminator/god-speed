@@ -533,6 +533,8 @@ export const register: Register = (on, config) => {
       if (deny !== null) return { deny };
     }
     const result = await next(e);
+    // A prompt typed over the turn is absorbed into it between tool results: settle it here, not at a turn start that may be an hour away.
+    if (e.agentId === undefined) await heldSettle(st, $);
     if (e.agentId !== undefined || e.tool === OFF_LISTED || result.deny !== undefined || result.isError === true) return result;
     try {
       const before = switchRead(await read($, SWITCH));
@@ -573,8 +575,8 @@ export const register: Register = (on, config) => {
     return next(e);
   });
 
-  on('turn.complete', ($, e, next) => {
-    if (e.agentId === undefined) { st.isWorking = false; tickerSync(st, $); }
+  on('turn.complete', async ($, e, next) => {
+    if (e.agentId === undefined) { await heldSettle(st, $); st.isWorking = false; tickerSync(st, $); }
     return next(e);
   });
 

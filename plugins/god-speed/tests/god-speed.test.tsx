@@ -389,6 +389,25 @@ describe('god speed', () => {
       expect((await command($, 'status')).text).toBe(state === 'off' ? 'God speed is off.' : 'God speed is on: for <1m, 1 request.');
     });
 
+    test('delivered inside a turn that keeps running: the next main-chat tool result turns it on and carries the law', async ($, on) => {
+      const w = world(on);
+      await start($);
+      await queued($, 'god speed');
+      w.files.set(TRANSCRIPT, [queueRecord('enqueue', T0, 'god speed'), queueRecord('remove', T0 + 1500, 'god speed')].join('\n'));
+      const result = await $.tool.call({ tool: 'Bash', command: 'ls' } as never) as { context?: string[] };
+      expect((await command($, 'status')).text).toBe('God speed is on: for <1m, 1 request.');
+      expect(result.context?.map((line) => line.slice(0, 60))).toEqual(["god-speed: a decision of god_speed_ruling's kinds is logged ", 'God speed is on: the user turned it on with this prompt. Its', '# The law\n\nDecide every fork yourself and carry the work to ']);
+    });
+
+    test('delivered at the last step of a turn: the turn end turns it on', async ($, on) => {
+      const w = world(on);
+      await start($);
+      await queued($, 'god speed');
+      w.files.set(TRANSCRIPT, [queueRecord('enqueue', T0, 'god speed'), queueRecord('remove', T0 + 1500, 'god speed')].join('\n'));
+      await $.turn.complete({ turnId: 't1', answer: '' } as never);
+      expect((await command($, 'status')).text).toBe('God speed is on: for <1m, 1 request.');
+    });
+
     test('a withdrawn phrase re-sent counts once', async ($, on) => {
       const w = world(on);
       await start($);
