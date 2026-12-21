@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STICKY_EMPTY, stickyAdd, stickyHeading, stickyLines, stickyRead, stickyRemove, type GodSpeedSticky } from '../plugins/god-speed/src/sticky';
+import { STICKY_EMPTY, stickyAdd, stickyHeading, stickyLines, stickyRead, stickyRemove, waitingText, type GodSpeedSticky } from '../plugins/god-speed/src/sticky';
 
 const T = 5_000;
 const Q = { id: 1, kind: 'question', text: 'Keep the old route?', ruling: 'kept it behind a flag', at: T } as const;
@@ -50,6 +50,12 @@ describe('sticky', () => {
     ['a thread with no ruling and a verdict', 3, 'kept'],
   ])('removes with a verdict: %s', (_name, id, verdict) => {
     expect(stickyRemove(TWO, { id, outcome: 'applied', verdict })).toMatchObject({ text: `Took S${id} off; 1 on the sticky.` });
+  });
+
+  it.each([
+    [0, 0, 'Nothing waits on you'], [1, 0, '1 needs you'], [2, 0, '2 need you'], [0, 1, '1 to review'], [2, 9, '2 need you · 9 to review'],
+  ])('words %i waiting and %i to review as %j', (needing, toReview, text) => {
+    expect(waitingText({ needing, toReview })).toBe(text);
   });
 
   it('heads each item and lists the open ones for the model, nothing when empty', () => {

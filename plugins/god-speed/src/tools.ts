@@ -138,6 +138,8 @@ export const TOOL_TEXT = {
   answerVerdictOwed: (item: string): string => `${item} carried a ruling: say whether the user kept it or flipped it, verdict "kept" or "flipped".`,
   answerTook: (item: string, left: string): string => `Took ${item} off; ${left}.`,
   answerVerdict: (id: string, verdict: (typeof VERDICTS)[number]): string => `${id} ${verdict === 'kept' ? 'kept' : 'flipped by the user'}.`,
+  /** What the model is told of the items the user answered by a press or an undo line: they are off, so it calls nothing for them. */
+  pressed: (items: readonly string[], verdict: (typeof VERDICTS)[number]): string => `The user ${verdict === 'kept' ? 'kept' : 'reversed'} your ruling on ${items.join(', ')} themselves: logged and off the sticky, so call no ${ANSWER_TOOL} for ${items.length === 1 ? 'it' : 'them'}.`,
   answerUnlogged: ' The verdict could not be logged; name it in your report.',
   answerFailed: 'god-speed: taking the item off failed; the sticky is unchanged.',
   stickyEmpty: 'the sticky is empty',

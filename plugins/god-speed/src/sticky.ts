@@ -36,7 +36,23 @@ export function stickyCountText(n: number): string {
   return `${n} on the sticky`;
 }
 
-/** An item's heading in the pane: `S2 · question`. */
+/** `1 needs you`, `3 need you`: the count as the person reads it. */
+export function needText(n: number): string {
+  return `${n} need${n === 1 ? 's' : ''} you`;
+}
+
+/** `3 to review`: the standing decisions no question waits on. */
+export function toReviewText(n: number): string {
+  return `${n} to review`;
+}
+
+/** What is left for the person: `2 need you · 9 to review`, or that nothing is. */
+export function waitingText(w: { needing: number; toReview: number }): string {
+  if (w.needing === 0 && w.toReview === 0) return 'Nothing waits on you';
+  return [...(w.needing === 0 ? [] : [needText(w.needing)]), ...(w.toReview === 0 ? [] : [toReviewText(w.toReview)])].join(' · ');
+}
+
+/** An item's heading as the model reads it: `S2 · question`. */
 export function stickyHeading(item: GodSpeedStickyItem): string {
   return `${stickyIdText(item.id)} · ${item.kind}`;
 }

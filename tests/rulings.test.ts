@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RULINGS_EMPTY, rulingAnswered, rulingCheck, rulingLines, rulingLogged, rulingMeanwhile, rulingPinnedText, rulingsByWeight, rulingsCountText, rulingsEndLines, rulingsFileBase, rulingsFileText, rulingsParse } from '../plugins/god-speed/src/rulings';
+import { answerText, promptAppended, RULINGS_EMPTY, rulingAnswered, rulingCheck, rulingLines, rulingLogged, rulingMeanwhile, rulingPinnedText, rulingsByWeight, rulingsCountText, rulingsEndLines, rulingsFileBase, rulingsFileText, rulingsKept, rulingsParse, rulingsUndone, stickyPressed, undoText, waitingOf } from '../plugins/god-speed/src/rulings';
 import { STICKY_EMPTY, type GodSpeedSticky } from '../plugins/god-speed/src/sticky';
 
 const NOW = Date.parse('2026-12-12T10:04:00Z');
@@ -146,6 +146,54 @@ describe('rulings', () => {
   it('lists a ruling pinned with an item still waiting once, on its own line', () => {
     const sticky: GodSpeedSticky = { next: 6, items: [{ id: 5, kind: 'question', text: 'Build the import?', ruling: 'built the export only', at: 1 }, { id: 3, kind: 'thread', text: 'Key missing.', at: 1 }] };
     expect(rulingsEndLines(rulingsParse([R1, N4].join('\n')), sticky, null)).toEqual({ count: 2, lines: ['- R4 scope · No import: built the export only (undo: say add import) (pinned as S5: Build the import?)', '- R1 Window fallback: Kept the window as a fallback.', '- S3 · thread: Key missing.'] });
+  });
+
+  const at = '"at":"2026-12-12T10:04:00.000Z","kind":"answer"';
+  const rul = (id: number) => MIXED.rulings.find((r) => r.id === id)!;
+  it('keeps by one press every live ruling named, once', () => {
+    const out = rulingsKept(MIXED, [1, 2, 4, 9], NOW)!;
+    expect(out).toMatchObject({ text: 'R1 kept. R4 kept.', line: `{${at},"ruling":1,"verdict":"kept","outcome":"kept by the user"}\n{${at},"ruling":4,"verdict":"kept","outcome":"kept by the user"}\n`, targets: [rul(1), rul(4)] });
+    expect(out.next.rulings.map((r) => [r.id, r.state, r.outcome])).toEqual([[1, 'kept', 'kept by the user'], [2, 'flipped', 'user wants it back'], [3, 'live', undefined], [4, 'kept', 'kept by the user'], [5, 'live', undefined]]);
+    expect(rulingsKept(out.next, [1, 4], NOW)).toBeNull();
+  });
+
+  it.each([
+    ['a reversible one', 4, 'Undo "No import" (R4): say add import'], ['one nothing reverses', 3, undefined], ['one with no undo words', 1, undefined],
+  ])('words the undo of %s', (_name, id, words) => {
+    expect(undoText(rul(id))).toBe(words);
+  });
+
+  it('flips the rulings a sent prompt still orders undone, a kept one too, a flipped one never again', () => {
+    const kept = rulingsKept(MIXED, [5], NOW)!.next;
+    const prompt = 'Undo "No import" (R4): say add import\nUndo "Plain export" (R5): say add JSON\nand thanks';
+    const out = rulingsUndone(kept, prompt, NOW)!;
+    expect(out.line).toBe(`{${at},"ruling":4,"verdict":"flipped","outcome":"undone by the user"}\n{${at},"ruling":5,"verdict":"flipped","outcome":"undone by the user"}\n`);
+    expect(out.targets.map((r) => [r.id, r.state])).toEqual([[4, 'live'], [5, 'kept']]);
+    expect(rulingsUndone(out.next, prompt, NOW)).toBeNull();
+    expect(rulingsUndone(MIXED, 'Undo "No import" (R4): say add', NOW)).toBeNull();
+  });
+
+  it('starts an answer by its decision, else by the first words of the question', () => {
+    const item = { id: 5, kind: 'question', text: 'Build the import for the shop too?', at: 1 } as const;
+    expect([answerText(item, rul(4)), answerText(item, undefined), answerText({ ...item, text: 'Import too?' }, undefined)]).toEqual(['About "No import" (S5): ', 'About "Build the import for the shop…" (S5): ', 'About "Import too?" (S5): ']);
+  });
+
+  it.each([
+    ['', 'W'], ['  ', 'W'], ['a draft', '\nW'], ['a draft\n', 'W'], ['a W already', ''],
+  ])('adds words after the draft %j as %j', (draft, added) => {
+    expect(promptAppended(draft, 'W')).toBe(added);
+  });
+
+  const PINNED: GodSpeedSticky = { next: 7, items: [{ id: 5, kind: 'question', text: 'Import too?', ruling: 'x', at: 1 }, { id: 6, kind: 'thread', text: 'Key missing.', at: 1 }] };
+  it('takes a pressed ruling\'s question off and tells the model; an unpinned or settled one changes nothing', () => {
+    const left = { next: 7, items: [PINNED.items[1]] };
+    expect(stickyPressed(PINNED, [rul(5), rul(4)], 'kept')).toEqual({ next: left, note: 'The user kept your ruling on S5 (R4, No import) themselves: logged and off the sticky, so call no god_speed_answer for it.' });
+    expect(stickyPressed(PINNED, [rul(4), { ...rul(5), sticky: 6 }], 'flipped')).toEqual({ next: { next: 7, items: [] }, note: 'The user reversed your ruling on S5 (R4, No import), S6 (R5, Plain export) themselves: logged and off the sticky, so call no god_speed_answer for them.' });
+    expect(stickyPressed(PINNED, [rul(5), { ...rul(4), state: 'kept' }], 'flipped')).toEqual({ next: PINNED, note: '' });
+  });
+
+  it('counts what waits: each pinned question, each live ruling none carries', () => {
+    expect([waitingOf(MIXED, PINNED), waitingOf(MIXED, STICKY_EMPTY)]).toEqual([{ needing: 2, toReview: 3 }, { needing: 0, toReview: 4 }]);
   });
 
   it('counts rulings and the live ones', () => {

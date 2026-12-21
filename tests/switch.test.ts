@@ -96,7 +96,7 @@ describe('switch', () => {
     ['status', ENDED, false, 'God speed is off: resolved 11m ago: all 12 tests pass', false],
     ['status', { ...ENDED, status: null }, false, 'God speed is off: lifted by the model 11m ago: all 12 tests pass', false],
     ['status', switchOff(ON, 'band', T + 9), false, 'God speed is off.', false],
-    ['maybe', OFF, true, 'Usage: /god-speed [on|off|status]; bare /god-speed toggles.', false],
+    ['maybe', OFF, true, 'Usage: /god-speed [on|off|status|decisions]; bare /god-speed toggles.', false],
   ] as const)('/god-speed %j from %o (user %s)', (args, s, isUser, text, isOn) => {
     const out = commandRun(s, args, isUser, T + 12 * 60_000);
     expect([out.text, out.next.isOn]).toEqual([text, isOn]);

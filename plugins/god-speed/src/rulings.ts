@@ -19,6 +19,8 @@ export type RulingsLog = { rulings: Ruling[]; next: number; skipped: number };
 
 export const RULINGS_EMPTY: RulingsLog = { rulings: [], next: 1, skipped: 0 };
 const RULINGS_NAME = 'rulings.jsonl';
+/** How many of a question's words name it where no decision does. */
+const ANSWER_WORDS = 6;
 
 /** The log's base path: `rulings.jsonl` in the state file's folder, the default's when the state file is off (''). */
 export function rulingsFileBase(stateFile: string, defaultStateFile: string): string {
@@ -115,14 +117,61 @@ export function rulingPinnedText(logged: { id: number }, item: number, pinned: n
   return TOOL_TEXT.rulingPinned(rulingIdText(logged.id), stickyIdText(item), stickyCountText(pinned));
 }
 
+/** The answer entries giving every ruling of `targets` one verdict, a line each, and the log after them. */
+function rulingsAnswer(log: RulingsLog, targets: readonly Ruling[], call: { verdict: RulingVerdict; outcome: (r: Ruling) => string; now: number }): Logged {
+  const outcomes = new Map(targets.map((r) => [r.id, Array.from(call.outcome(r).trim()).slice(0, OUTCOME_MAX).join('')]));
+  const line = targets.map((r) => JSON.stringify({ at: new Date(call.now).toISOString(), kind: 'answer', ruling: r.id, verdict: call.verdict, outcome: outcomes.get(r.id) }) + '\n').join('');
+  const next = { ...log, rulings: log.rulings.map((r) => (outcomes.has(r.id) ? { ...r, state: call.verdict, outcome: outcomes.get(r.id)! } : r)) };
+  return { text: targets.map((r) => TOOL_TEXT.answerVerdict(rulingIdText(r.id), call.verdict)).join(' '), line, next };
+}
+
 /** The answer entry for a sticky item taken off with a verdict; null when no live ruling was pinned with that item. */
 export function rulingAnswered(log: RulingsLog, call: { sticky: number; verdict: RulingVerdict; outcome: string; now: number }): Logged | null {
   const target = log.rulings.find((r) => r.sticky === call.sticky && r.state === 'live');
-  if (target === undefined) return null;
-  const outcome = Array.from(call.outcome.trim()).slice(0, OUTCOME_MAX).join('');
-  const line = JSON.stringify({ at: new Date(call.now).toISOString(), kind: 'answer', ruling: target.id, verdict: call.verdict, outcome }) + '\n';
-  const next = { ...log, rulings: log.rulings.map((r) => (r === target ? { ...r, state: call.verdict, outcome } : r)) };
-  return { text: TOOL_TEXT.answerVerdict(rulingIdText(target.id), call.verdict), line, next };
+  return target === undefined ? null : rulingsAnswer(log, [target], { verdict: call.verdict, outcome: () => call.outcome, now: call.now });
+}
+
+/** `targets`: the rulings the person's own press or prompt answered, as they stood; `log` the file after it. */
+export type Pressed = Logged & { targets: Ruling[] };
+
+/** The outcome logged for the person's own press or prompt; a card leaves it out, as its state already says it. */
+export const OWN_OUTCOME: Record<RulingVerdict, string> = { kept: 'kept by the user', flipped: 'undone by the user' };
+
+/** The person's press on keep: each of `ids` still live is kept; null when none is, so a second press writes nothing. */
+export function rulingsKept(log: RulingsLog, ids: readonly number[], now: number): Pressed | null {
+  const targets = log.rulings.filter((r) => ids.includes(r.id) && r.state === 'live');
+  return targets.length === 0 ? null : { ...rulingsAnswer(log, targets, { verdict: 'kept', outcome: () => OWN_OUTCOME.kept, now }), targets };
+}
+
+/** What a press on undo puts in the prompt, the person's own order once sent; none where nothing reverses the ruling or no words say how. */
+export function undoText(r: Ruling): string | undefined {
+  return r.reversal === 'never' || r.undo === undefined ? undefined : `Undo "${r.name}" (${rulingIdText(r.id)}): ${r.undo}`;
+}
+
+/** What a press on answer puts in the prompt, for the person to end: the question by its decision's name, else by its own first words. */
+export function answerText(item: GodSpeedStickyItem, r: Ruling | undefined): string {
+  const words = item.text.split(/\s+/);
+  return `About "${r?.name ?? `${words.slice(0, ANSWER_WORDS).join(' ')}${words.length > ANSWER_WORDS ? '…' : ''}`}" (${stickyIdText(item.id)}): `;
+}
+
+/** What a press adds after the prompt box's draft: its words, on a line of their own past other text; '' when they are already there. */
+export function promptAppended(draft: string, words: string): string {
+  if (draft.includes(words)) return '';
+  return draft.trim() === '' || draft.endsWith('\n') ? words : `\n${words}`;
+}
+
+/** The rulings a sent prompt undoes, by the undo words it still holds whole; null when it holds none. */
+export function rulingsUndone(log: RulingsLog, prompt: string, now: number): Pressed | null {
+  const targets = log.rulings.filter((r) => { const words = undoText(r); return r.state !== 'flipped' && words !== undefined && prompt.includes(words); });
+  return targets.length === 0 ? null : { ...rulingsAnswer(log, targets, { verdict: 'flipped', outcome: () => OWN_OUTCOME.flipped, now }), targets };
+}
+
+/** The sticky without the items `targets` were pinned with while live, and the line telling the model each is answered, '' when none was pinned. */
+export function stickyPressed(sticky: GodSpeedSticky, targets: readonly Ruling[], verdict: RulingVerdict): { next: GodSpeedSticky; note: string } {
+  const answered = targets.flatMap((r) => { const item = r.state === 'live' ? sticky.items.find((i) => i.id === r.sticky) : undefined; return item === undefined ? [] : [{ r, item }]; });
+  if (answered.length === 0) return { next: sticky, note: '' };
+  const gone = new Set(answered.map(({ item }) => item.id));
+  return { next: { ...sticky, items: sticky.items.filter((i) => !gone.has(i.id)) }, note: TOOL_TEXT.pressed(answered.map(({ r, item }) => `${stickyIdText(item.id)} (${rulingIdText(r.id)}, ${r.name})`), verdict) };
 }
 
 /**
@@ -131,6 +180,11 @@ export function rulingAnswered(log: RulingsLog, call: { sticky: number; verdict:
  */
 export function rulingsListed(log: RulingsLog, sticky: GodSpeedSticky): Ruling[] {
   return log.rulings.filter((r) => r.state !== 'live' || r.sticky === undefined || !sticky.items.some((item) => item.id === r.sticky));
+}
+
+/** What waits on the person: the pinned questions, and the standing decisions no pinned question carries. */
+export function waitingOf(log: RulingsLog, sticky: GodSpeedSticky): { needing: number; toReview: number } {
+  return { needing: sticky.items.length, toReview: rulingsListed(log, sticky).filter((r) => r.state === 'live').length };
 }
 
 /** Each reversal's place in every list of rulings: never first, step last. */

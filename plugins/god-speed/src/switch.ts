@@ -88,23 +88,24 @@ export function toolLift(s: GodSpeed, call: { agentId?: string; status: unknown;
   return { text: TOOL_TEXT.offReport(end.lines), next };
 }
 
-export type CommandVerb = 'on' | 'off' | 'toggle' | 'status';
+export type CommandVerb = 'on' | 'off' | 'toggle' | 'status' | 'decisions';
 
-export const COMMAND_USAGE = 'Usage: /god-speed [on|off|status]; bare /god-speed toggles.';
+export const COMMAND_USAGE = 'Usage: /god-speed [on|off|status|decisions]; bare /god-speed toggles.';
 
 export function commandVerb(args: string): CommandVerb | undefined {
   const word = args.trim().toLowerCase();
   if (word === '') return 'toggle';
-  return word === 'on' || word === 'off' || word === 'status' ? word : undefined;
+  return word === 'on' || word === 'off' || word === 'status' || word === 'decisions' ? word : undefined;
 }
 
 /** The status lines while another owner holds the name `/god-speed` (`isHeld`): measured on Claude Code 2.1.340, a held name typed mid-turn queues. */
 export const HELD_LINE = "The standalone god-speed skill is installed too: this plugin answers /god-speed in its place and keeps it out of the model's skill list.\nTyped mid-turn, /god-speed waits for the turn to end; the band's lift works at once. Remove that skill's folder to make /god-speed immediate.";
 
-/** `/god-speed` as typed: on only from the user's own Enter (`isUser`); off and status from anyone. */
-export function commandRun(s: GodSpeed, args: string, isUser: boolean, now: number, isHeld = false): { text: string; next: GodSpeed } {
+/** `/god-speed` as typed: on only from the user's own Enter (`isUser`); off, status and decisions (whose answer is `decisions`) from anyone. */
+export function commandRun(s: GodSpeed, args: string, isUser: boolean, now: number, isHeld = false, decisions = ''): { text: string; next: GodSpeed } {
   const verb = commandVerb(args);
   if (verb === undefined) return { text: COMMAND_USAGE, next: s };
+  if (verb === 'decisions') return { text: decisions, next: s };
   if (verb === 'status') return { text: isHeld ? `${statusText(s, now)}\n${HELD_LINE}` : statusText(s, now), next: s };
   const wantOn = verb === 'on' || (verb === 'toggle' && !s.isOn);
   if (wantOn) {
