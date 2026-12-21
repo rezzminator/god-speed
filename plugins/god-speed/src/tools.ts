@@ -14,15 +14,24 @@ export const STATUSES = ['resolved', 'blocked', 'lifted', 'not-an-order'] as con
 export const VERDICTS = ['kept', 'flipped'] as const;
 
 export const REASON_MAX = 200;
+/** The words of a legacy line's default name (`nameOf`); a ruling's own name is no longer refused for its word count. */
 export const NAME_WORDS = 4;
-export const NAME_MAX = 40;
+/*
+ * Each field has two lengths: the one the schema shows the model (`*_AIM`) and the one at which a call is refused
+ * (`*_MAX`, twice it). A refused entry is sometimes never retried, so a slightly long field is logged rather than lost.
+ */
+export const NAME_AIM = 32;
+export const NAME_MAX = 64;
 /** What a ruling touches, in the order the tool names them; the log's `kind` is one of these. */
 export const KINDS = ['scope', 'outward', 'loss', 'spend', 'unchecked', 'behaviour', 'foundation'] as const;
 /** How far a ruling reverses: one step with nothing lost, hours of work or money, or not at all. */
 export const REVERSALS = ['step', 'rework', 'never'] as const;
-export const ASKED_MAX = 120;
-export const DID_MAX = 160;
-export const UNDO_MAX = 120;
+export const ASKED_AIM = 80;
+export const ASKED_MAX = 160;
+export const DID_AIM = 120;
+export const DID_MAX = 240;
+export const UNDO_AIM = 80;
+export const UNDO_MAX = 160;
 export const QUESTION_MAX = 300;
 export const OUTCOME_MAX = 200;
 
@@ -52,16 +61,16 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: RULING_TOOL,
-    description: 'Logs a decision you took for the user that changes what they get, in the pane they read. Log it the moment you take it, before your next tool call. Only these kinds are rulings: scope (built more, less or other than asked), outward (left this machine or others see it: merge, deploy, release, pull request, post, message), loss (deleted or overwrote what cannot come back as it was), spend (money, paid runs or agents beyond what the ask needed), unchecked (a check skipped or a claim shipped unverified), behaviour (what the product\'s users see or feel), foundation (a contract, schema or design other work builds on). All else is craft, never logged: a name, format, flag, hidden default, file location, test setup, git mechanics. Test: shown the finished work, would the user ask "who told you to do that?" No: craft. Write each field in plain words for a reader who saw none of the work: no ids, no code names the user never used. Example: {"kind": "scope", "name": "No import", "asked": "export orders to CSV", "did": "built the export only; left out the import you did not ask for", "undo": "say add import", "reversal": "step"}. Answers its number, e.g. "Logged R4; 4 rulings (4 live)."',
+    description: 'Logs a decision you took for the user that changes what they get. Kinds: scope (more, less or other than asked), outward (leaves this machine or others see it: merge, deploy, release, pull request, message), loss (deleted or overwritten for good), spend (money, paid runs or agents the ask did not need), unchecked (a check skipped, a claim unverified), behaviour (what the product\'s users see or feel), foundation (a contract, schema or design other work builds on). All else is craft, never logged: a name, format, flag, hidden default, file location, test setup, git mechanics. Test: shown the finished work, would the user ask "who told you to do that?" Plain words for a reader who saw none of the work: no ids, file or function names. Example: {"kind": "behaviour", "name": "All reminders earlier", "asked": "fix the late reminders", "did": "all 240 reminders now fire 1 hour earlier, not only the late ones", "undo": "shift only the late ones", "reversal": "step"}.',
     isDeferred: false,
     inputSchema: {
       type: 'object',
       properties: {
         kind: { type: 'string', enum: [...KINDS], description: 'What the decision touches.' },
-        name: { type: 'string', maxLength: NAME_MAX, description: `Its short name, ${NAME_WORDS} words at most.` },
-        asked: { type: 'string', maxLength: ASKED_MAX, description: 'What the user asked for or would assume, in their words.' },
-        did: { type: 'string', maxLength: DID_MAX, description: 'What you did instead.' },
-        undo: { type: 'string', maxLength: UNDO_MAX, description: 'The one step that reverses it, or what is gone when nothing does.' },
+        name: { type: 'string', maxLength: NAME_AIM, description: 'Its title, 2 to 4 words.' },
+        asked: { type: 'string', maxLength: ASKED_AIM, description: 'What the user asked for or would assume, in their words.' },
+        did: { type: 'string', maxLength: DID_AIM, description: 'What they get instead, outcome first with its count or name, then the reason in a clause.' },
+        undo: { type: 'string', maxLength: UNDO_AIM, description: 'The words the user says to you to reverse it, as they would say them; when nothing reverses it, what is gone.' },
         reversal: { type: 'string', enum: [...REVERSALS], description: 'step: one step, nothing lost; rework: hours of work or money; never: cannot be reversed.' },
         question: { type: 'string', maxLength: QUESTION_MAX, description: 'Pins the ruling for the user\'s answer when the user reserved this call or a rework or never ruling was taken without their word. Example: "Build the import too?"' },
       },
@@ -88,7 +97,7 @@ export const TOOLS: ToolDefinition[] = [
 
 /** Every refusal and result line the tools answer, and the refusal of a question call under god speed. */
 export const TOOL_TEXT = {
-  over: (field: string, max: number, unit: 'words' | 'characters'): string => `${field} is over ${max} ${unit}; shorten it.`,
+  over: (field: string, max: number): string => `${field} is over ${max} characters; shorten it.`,
 
   offSubAgent: 'Only the main chat may end god speed; report the reason to it instead.',
   offStatus: `${OFF_TOOL} needs a status: ${STATUSES.slice(0, -1).join(', ')} or ${STATUSES[STATUSES.length - 1]}.`,
@@ -110,11 +119,11 @@ export const TOOL_TEXT = {
 
   rulingSubAgent: 'Only the main chat logs rulings; return the ruling to your parent instead.',
   rulingOff: 'God speed is off: put the decision in your reply, or ask the user.',
-  rulingNoName: `${RULING_TOOL} needs name: the ruling's short name, ${NAME_WORDS} words at most.`,
+  rulingNoName: `${RULING_TOOL} needs name: the ruling's title, 2 to 4 words.`,
   rulingNoKind: `${RULING_TOOL} needs kind: ${KINDS.slice(0, -1).join(', ')} or ${KINDS[KINDS.length - 1]}. A decision that fits none is craft: do not log it.`,
   rulingNoAsked: `${RULING_TOOL} needs asked: what the user asked for or would assume, in their words.`,
   rulingNoDid: `${RULING_TOOL} needs did: what you did instead.`,
-  rulingNoUndo: `${RULING_TOOL} needs undo: the one step that reverses it, or what is gone when nothing does.`,
+  rulingNoUndo: `${RULING_TOOL} needs undo: the words the user says to reverse it, or what is gone when nothing does.`,
   rulingNoReversal: `${RULING_TOOL} needs reversal: ${REVERSALS.slice(0, -1).join(', ')} or ${REVERSALS[REVERSALS.length - 1]}.`,
   rulingLogged: (id: string, count: string): string => `Logged ${id}; ${count}.`,
   rulingPinned: (id: string, item: string, count: string): string => `Logged ${id} and pinned it as ${item} for the user's answer; ${count}.`,
@@ -133,6 +142,9 @@ export const TOOL_TEXT = {
   answerFailed: 'god-speed: taking the item off failed; the sticky is unchanged.',
   stickyEmpty: 'the sticky is empty',
   stickyOpen: (items: readonly string[]): string => `open: ${items.join(', ')}`,
+
+  /** The line the first tool result of a run with no ruling carries. */
+  remind: `god-speed: a decision of ${RULING_TOOL}'s kinds is logged when you settle it, before the call that carries it out.`,
 
   ask: `God speed is on: decide this yourself. A ruling, one of ${RULING_TOOL}'s kinds, is logged there, the question in its question field when the user reserved the call or the ruling is rework or never; craft is decided silently.`,
 } as const;

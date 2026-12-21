@@ -77,9 +77,17 @@ function headRow(columns: number, left: PanePart[], mark: PanePart | undefined, 
   return mark === undefined ? row : [...row, { text: ' '.repeat(Math.max(2, columns - width(row) - cells(mark.text))), style: 'plain' }, mark];
 }
 
-const fieldRows = (r: Ruling, columns: number, kind: RulingKind): PaneRow[] => FIELDS.map((key) => [
-  { text: BAR, style: 'bar', kind }, { text: `  ${key.padEnd(LABEL_CELLS)}  `, style: 'quiet' }, { text: clip(r[key] ?? '', Math.max(1, columns - cells(BAR) - FIELD_INDENT)), style: 'plain' },
-]);
+const FIELD_ROWS = 2;
+
+/** Each field wrapped into `FIELD_ROWS` rows at most under the value column; the text past them is clipped with the ellipsis. */
+const fieldRows = (r: Ruling, columns: number, kind: RulingKind): PaneRow[] => FIELDS.flatMap((key) => {
+  const room = Math.max(1, columns - cells(BAR) - FIELD_INDENT);
+  const rows = wrap(r[key] ?? '', room);
+  const shown = rows.length > FIELD_ROWS ? [...rows.slice(0, FIELD_ROWS - 1), clip(rows.slice(FIELD_ROWS - 1).join(' '), room)] : rows;
+  return (shown.length === 0 ? [''] : shown).map((text, i): PaneRow => [
+    { text: BAR, style: 'bar', kind }, { text: `  ${(i === 0 ? key : '').padEnd(LABEL_CELLS)}  `, style: 'quiet' }, { text, style: 'plain' },
+  ]);
+});
 
 const labelText = (kind: RulingKind | undefined): string => (kind === undefined ? 'NOTE' : kind.toUpperCase());
 

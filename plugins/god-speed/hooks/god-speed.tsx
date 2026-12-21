@@ -28,6 +28,7 @@ import { queueFate } from '../src/withdrawn';
 const OFF_LISTED = `mcp__god-speed__${OFF_TOOL}` as const;
 const RULING_LISTED = `mcp__god-speed__${RULING_TOOL}` as const;
 const ANSWER_LISTED = `mcp__god-speed__${ANSWER_TOOL}` as const;
+const GOD_SPEED_TOOLS: readonly string[] = [OFF_LISTED, RULING_LISTED, ANSWER_LISTED];
 const PANE = 'sticky';
 const PANE_TITLE = 'Sticky';
 const COMMAND = COMMAND_SPEC.name;
@@ -59,6 +60,8 @@ type State = {
   rulings?: Rulings;
   /** A user prompt typed over a running turn, its effect on the switch waiting for the transcript to say it was delivered. */
   held?: { text: string; at: number };
+  /** The switch's `since` of the god-speed run already reminded to log its rulings; undefined before the first reminder. */
+  reminded?: number | null;
 };
 
 const TRANSCRIPT_TAIL = 1 << 21;
@@ -533,11 +536,18 @@ export const register: Register = (on, config) => {
     if (e.agentId !== undefined || e.tool === OFF_LISTED || result.deny !== undefined || result.isError === true) return result;
     try {
       const before = switchRead(await read($, SWITCH));
-      if (!lineOwed(before)) return result;
-      const law = await lawText(st, $);
-      const lawFound = lawLookNeeded(before) && await lawInContext(st, $, law, 'tool.call');
-      const sticky = stickyRead(await read($, STICKY));
-      const { lines } = await change(st, $, (s) => owedLines(s, law, s.hasLaw ?? lawFound, sticky, rulingsKnown(st)));
+      const lines: string[] = [];
+      const loggedSince = rulingsKnown(st).rulings.some((r) => before.since !== null && Date.parse(r.at) >= before.since);
+      if (before.isOn && !GOD_SPEED_TOOLS.includes(e.tool) && st.reminded !== before.since && !loggedSince) {
+        st.reminded = before.since;
+        lines.push(TOOL_TEXT.remind);
+      }
+      if (lineOwed(before)) {
+        const law = await lawText(st, $);
+        const lawFound = lawLookNeeded(before) && await lawInContext(st, $, law, 'tool.call');
+        const sticky = stickyRead(await read($, STICKY));
+        lines.push(...(await change(st, $, (s) => owedLines(s, law, s.hasLaw ?? lawFound, sticky, rulingsKnown(st)))).lines);
+      }
       if (lines.length > 0) return { ...result, context: [...(result.context ?? []), ...lines] };
     } catch (error) {
       fault(st, $, 'warning', 'owed-line-failed', 'tool.call', error, `god-speed: adding the owed line to the tool result failed: ${message(error)}`);

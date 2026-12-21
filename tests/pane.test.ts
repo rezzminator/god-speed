@@ -26,14 +26,31 @@ describe('pane', () => {
     expect(draw(sticky, lines, columns, 40).tally).toBe(tally);
   });
 
+  const LONG = (did: string) => entry(4, 4, 'scope', 'Long', 'step').replace('"did":"did Long"', `"did":${JSON.stringify(did)}`);
+  it.each([
+    ['a long did wraps to a second row under the value column', 'moved the reviews to the archive, deleted none', ['▌   did    moved the reviews to the', '▌          archive, deleted none']],
+    ['a very long did ends its second row with the ellipsis', 'moved the reviews to the archive and deleted nothing at all, kept every copy of each review in the old place', ['▌   did    moved the reviews to the', '▌          archive and deleted noth…']],
+  ])('draws a field on two rows at most: %s', (_name, did, expected) => {
+    const lines = draw(STICKY_EMPTY, [LONG(did)], 36, 40).decided;
+    expect(lines.slice(2, 5)).toEqual(['▌   asked  asked Long', ...expected]);
+  });
+
+  it('folds a card with a wrapped field by its row count', () => {
+    const did = 'moved the reviews to the archive and deleted nothing';
+    const heights = (rows: number) => paneLayout(STICKY_EMPTY, rulingsParse(LONG(did)), { columns: 36, rows, path: PATH }).decided.map((c) => c.rows.length);
+    expect([heights(10), heights(9)]).toEqual([[6], [1]]);
+  });
+
   it('draws a pinned card in full, its question wrapped, and a pinned note without a ruling', () => {
     const sticky: GodSpeedSticky = { next: 3, items: [ONE.items[0]!, { id: 2, kind: 'thread', text: 'The signing key is missing from the build machine.', at: 2 }] };
     expect(draw(sticky, [ARCHIVE], 36, 40).needs).toEqual([
       '▌ LOSS · S1            ✕ cannot undo',
       '▌ Delete the review records?',
       '▌   asked  clean up the activity log',
-      '▌   did    moved them to the archiv…',
-      '▌   undo   say delete; the archive …',
+      '▌   did    moved them to the',
+      '▌          archive, deleted nothing',
+      '▌   undo   say delete; the archive',
+      '▌          copy stays',
       '▌ NOTE · S2',
       '▌ The signing key is missing from',
       '▌ the build machine.',

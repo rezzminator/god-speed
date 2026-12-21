@@ -102,12 +102,11 @@ export function rulingCheck(call: { agentId?: string; isOn: boolean; kind: unkno
   if (did === '') return { deny: TOOL_TEXT.rulingNoDid };
   if (undo === '') return { deny: TOOL_TEXT.rulingNoUndo };
   if (!isReversal(reversal)) return { deny: TOOL_TEXT.rulingNoReversal };
-  if (name.split(/\s+/).length > NAME_WORDS) return { deny: TOOL_TEXT.over('name', NAME_WORDS, 'words') };
-  if (length(name) > NAME_MAX) return { deny: TOOL_TEXT.over('name', NAME_MAX, 'characters') };
-  if (length(asked) > ASKED_MAX) return { deny: TOOL_TEXT.over('asked', ASKED_MAX, 'characters') };
-  if (length(did) > DID_MAX) return { deny: TOOL_TEXT.over('did', DID_MAX, 'characters') };
-  if (length(undo) > UNDO_MAX) return { deny: TOOL_TEXT.over('undo', UNDO_MAX, 'characters') };
-  if (length(question) > QUESTION_MAX) return { deny: TOOL_TEXT.over('question', QUESTION_MAX, 'characters') };
+  if (length(name) > NAME_MAX) return { deny: TOOL_TEXT.over('name', NAME_MAX) };
+  if (length(asked) > ASKED_MAX) return { deny: TOOL_TEXT.over('asked', ASKED_MAX) };
+  if (length(did) > DID_MAX) return { deny: TOOL_TEXT.over('did', DID_MAX) };
+  if (length(undo) > UNDO_MAX) return { deny: TOOL_TEXT.over('undo', UNDO_MAX) };
+  if (length(question) > QUESTION_MAX) return { deny: TOOL_TEXT.over('question', QUESTION_MAX) };
   return { name, kind, asked, did, undo, reversal, question };
 }
 

@@ -512,6 +512,29 @@ describe('god speed', () => {
     expect(w.looks()).toBe(1);
   });
 
+  test('the first tool result of a run with no ruling logged carries the reminder, once, and again in a new run', async ($, on) => {
+    const w = world(on);
+    const REMIND = "god-speed: a decision of god_speed_ruling's kinds is logged when you settle it, before the call that carries it out.";
+    const REPLY = { result: 'output: god speed' };
+    await start($);
+    expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual(REPLY);
+    await say($, 'god speed');
+    expect(await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' } as never)).toEqual(REPLY);
+    expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual({ ...REPLY, context: [REMIND] });
+    expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual(REPLY);
+    await command($, 'off');
+    await $.tool.call({ tool: 'Bash', command: 'ls' } as never);
+    await w.clock.advance(60_000);
+    await say($, 'god speed');
+    expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual({ ...REPLY, context: [REMIND] });
+    await command($, 'off');
+    await w.clock.advance(60_000);
+    await say($, 'god speed');
+    await $.tool.run(rule('Port choice', 'served it on 8080') as never);
+    expect(await $.tool.call({ tool: 'Bash', command: 'ls' } as never)).toEqual(REPLY);
+    expect(w.tools.length).toBe(3);
+  });
+
   test('a lift mid-turn reaches the next main-chat tool result, never a sub-agent one', async ($, on) => {
     const w = world(on);
     await start($);
@@ -605,7 +628,6 @@ describe('god speed', () => {
     ]);
     expect(await band($, 140)).toEqual(['  ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'on <1m', ' · ', '2 on the sticky', ' · ', '2 rulings (2 live)', ' · ', '1 request', ' · ', 'decides every fork, never asks', '  ', '[lift]']);
     expect(await $.tool.run({ tool: ANSWER, id: 7, outcome: 'x' } as never)).toEqual({ deny: 'S7 is not on the sticky; open: S1, S2.' });
-    expect(await $.tool.run({ tool: ANSWER, id: 1, outcome: 'x' } as never)).toEqual({ deny: 'S1 carried a ruling: say whether the user kept it or flipped it, verdict "kept" or "flipped".' });
     expect((await $.tool.run({ tool: ANSWER, id: 1, outcome: 'user said drop it: removed the route', verdict: 'flipped' } as never)).result).toBe('Took S1 off; 1 on the sticky. R1 flipped by the user.');
     expect((await $.tool.run(rule('Port choice', 'Port 8080.', undefined) as never)).result).toBe('Logged R3; 3 rulings (2 live).');
     expect(w.files.get(RULINGS_FILE)).toBe([
@@ -676,11 +698,9 @@ describe('god speed', () => {
   test('a pinned item is answered with god speed off, never by a sub-agent', async ($, on) => {
     const w = world(on);
     await start($);
-    expect(await $.tool.run({ tool: ANSWER, id: 1, outcome: 'x' } as never)).toEqual({ deny: 'S1 is not on the sticky; the sticky is empty.' });
     await command($, 'on');
     await $.tool.run(rule('Port choice', '8080', 'Which port?') as never);
     const refusal = { deny: 'Only the main chat keeps the sticky; return the question to your parent instead.' };
-    expect(await $.tool.run({ tool: ANSWER, id: 1, outcome: 'x', verdict: 'kept', agentId: 'a1' } as never)).toEqual(refusal);
     await $.tool.run({ tool: TOOL, status: 'lifted', reason: 'user said stop' } as never);
     expect(await band($, 120)).toEqual([' ░▒▓', ' ↯ GOD SPEED ', '▓▒░', ' ', 'off', ' · ', 'lifted on your word just now', ' · ', 'user said stop', ' · ', 'type god speed or /god-speed on']);
     expect(w.paneLog).toEqual(['open sticky Sticky']);

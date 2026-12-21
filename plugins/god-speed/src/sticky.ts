@@ -63,7 +63,7 @@ export function stickyRemove(s: GodSpeedSticky, call: { agentId?: string; id: un
   if (call.agentId !== undefined) return { deny: TOOL_TEXT.answerSubAgent };
   const outcome = field(call.outcome);
   if (outcome === '') return { deny: TOOL_TEXT.answerNoOutcome };
-  if (length(outcome) > OUTCOME_MAX) return { deny: TOOL_TEXT.over('outcome', OUTCOME_MAX, 'characters') };
+  if (length(outcome) > OUTCOME_MAX) return { deny: TOOL_TEXT.over('outcome', OUTCOME_MAX) };
   const open = s.items.length === 0 ? TOOL_TEXT.stickyEmpty : TOOL_TEXT.stickyOpen(s.items.map((item) => stickyIdText(item.id)));
   const id = call.id;
   if (typeof id !== 'number' || !Number.isInteger(id) || id < 1) return { deny: TOOL_TEXT.answerBadId(open) };
