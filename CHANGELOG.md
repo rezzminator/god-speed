@@ -2,7 +2,7 @@
 
 Every release of god-speed. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `god-speed--v<version>`, with a GitHub release carrying the section below.
 
-## [Unreleased]
+## [1.2.0] — 2026-12-22
 
 - change: `god_speed_ruling` takes `kind` (`scope`, `outward`, `loss`, `spend`, `unchecked`, `behaviour`, `foundation`), `name`, `asked`, `did`, `undo` and `reversal` (`step`, `rework`, `never`) in place of `text`, plus the optional `question`; only a decision that changes what the user gets is logged, and the description gives the test. Migrate: a caller of the old `text` sets `did` and the new fields; a log line written with `text` still reads, as a dim `note` that reverses in `step`. The tool definitions together stay under 3,700 characters.
 - feat: the `Sticky` pane reads as a titled index. Its head says what is left for you (`1 needs you · 5 to review`); each pinned question is an open card, each standing decision one titled row with what you got beneath it, hardest to undo first, a rule between rows; a press opens a row to what you asked, what you got and how to undo it, and answered decisions fold behind `▸ 3 settled`. No question or outcome is cut.
@@ -20,6 +20,8 @@ Every release of god-speed. Versions follow [semantic versioning](https://semver
 - fix: a prompt that only talks about the phrase no longer turns god speed on: the phrase counts opening or closing the prompt's first or last line, and the `phrases` option follows the same rule.
 - feat: the law (0.10.0) has the model log each fork as it settles it, pin a question or an open thread through its ruling, and lead the report with what `god_speed_off` lists.
 - fix: the phrase typed while a turn runs turns god speed on as soon as the turn takes it in — at the next tool result or the turn's end — where before it waited for the next turn to start, so a long turn ran on with god speed off.
+- change: the decision log is written before the work: the model is reminded once per god speed run, at its first tool result, to log a decision before acting on it; a field longer than the tool shows is logged up to twice that length instead of refused, and a name is no longer refused for its word count.
+- fix: the `Sticky` pane redraws when a decision is logged and reads the decision log when it draws, so it no longer shows an empty card or an empty pane after a reload.
 
 ## [1.1.1] — 2026-12-19
 
