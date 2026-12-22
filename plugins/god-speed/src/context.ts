@@ -1,8 +1,9 @@
 import type { GodSpeed, Who } from './switch';
 import { switchAnswered, switchOn } from './switch';
 import { phraseMatches } from './phrase';
-import { RULINGS_EMPTY, rulingLines, type RulingsLog } from './rulings';
+import { RULINGS_EMPTY, rulingLines, rulingMeanwhile, type RulingsLog } from './rulings';
 import { STICKY_EMPTY, stickyLines, type GodSpeedSticky } from './sticky';
+import { TOOL_TEXT } from './tools';
 
 // What the model reads about god speed, as context added to a main-chat prompt or tool result (never the system
 // prompt, which would rewrite the whole prompt cache), and the answer to a Skill call naming the god-speed skill.
@@ -52,7 +53,7 @@ export function lawLookNeeded(s: GodSpeed): boolean {
  */
 export function owedLines(s: GodSpeed, law: string, lawInContext: boolean, sticky: GodSpeedSticky = STICKY_EMPTY, rulings: RulingsLog = RULINGS_EMPTY): { lines: string[]; next: GodSpeed } {
   const owed = switchOwedLines(s, law, lawInContext);
-  return s.restate && owed.lines.length > 0 ? { ...owed, lines: [...owed.lines, ...stickyLines(sticky), ...rulingLines(rulings, sticky)] } : owed;
+  return s.restate && owed.lines.length > 0 ? { ...owed, lines: [...owed.lines, ...stickyLines(sticky, (item) => rulingMeanwhile(rulings, item)), ...rulingLines(rulings, sticky)] } : owed;
 }
 
 function switchOwedLines(s: GodSpeed, law: string, lawInContext: boolean): { lines: string[]; next: GodSpeed } {
@@ -113,4 +114,9 @@ export function skillRefusal(s: GodSpeed): string {
   return s.isOn
     ? 'God speed is already on in this chat and its law is already in your context; nothing to load.'
     : 'Only the user turns god speed on: by typing the phrase, /god-speed on or the band above the prompt.';
+}
+
+/** A main-chat AskUserQuestion call under god speed is refused, its fork the model's to decide, and to log when it is a ruling; null lets it run. */
+export function askRefusal(s: GodSpeed, agentId: string | undefined): string | null {
+  return s.isOn && agentId === undefined ? TOOL_TEXT.ask : null;
 }

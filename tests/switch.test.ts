@@ -63,13 +63,24 @@ describe('switch', () => {
     expect(toolLift(ON, { status: 'lifted', reason: long, now: T + 9 })).toEqual({ text: 'God speed is off. Ask the user at forks again.', next: { ...ENDED, reason: 'r'.repeat(200), status: 'lifted' } });
   });
 
+  const LOGGED = { count: 1, lines: ['- R1 Port choice: Port 8080.', '- S2 · question: Which port? (meanwhile: 8080)'] };
+  const REPORT = 'God speed is off. Write the report now, leading with these rulings and pinned questions; from the next request on, ask the user at forks again.\n- R1 Port choice: Port 8080.\n- S2 · question: Which port? (meanwhile: 8080)';
+  const NO_RULINGS = 'No ruling logged since god speed went on: log each ruling you took with god_speed_ruling, a decision of one of its kinds, then end again; if you took none, end with noRulings true.';
+  const BARE = 'God speed is off. Write the report now; from the next request on, ask the user at forks again.';
   it.each([
-    ['resolved', 'God speed is off. Write the report now; from the next request on, ask the user at forks again.'],
-    ['blocked', 'God speed is off. Write the report now; from the next request on, ask the user at forks again.'],
-    ['lifted', 'God speed is off. Ask the user at forks again.'],
-    ['not-an-order', 'God speed is off. Ask the user at forks again.'],
-  ] as const)('the model ends it %s', (status, text) => {
-    expect(toolLift(ON, { status, reason: ' all 12 tests pass ', now: T + 9 })).toEqual({ text, next: { ...ENDED, status } });
+    ['resolved with a ruling', 'resolved', undefined, LOGGED, REPORT],
+    ['blocked with a ruling', 'blocked', undefined, LOGGED, REPORT],
+    ['resolved with no ruling', 'resolved', undefined, { count: 0, lines: [] }, null],
+    ['blocked with only an older pinned item', 'blocked', undefined, { count: 0, lines: ['- S2 · question: Which port? (meanwhile: 8080)'] }, null],
+    ['resolved with no ruling, noRulings "true" as a string', 'resolved', 'true', { count: 0, lines: [] }, null],
+    ['resolved with no ruling and noRulings', 'resolved', true, { count: 0, lines: [] }, BARE],
+    ['blocked, noRulings, an older pinned item', 'blocked', true, { count: 0, lines: ['- S2 · question: Which port? (meanwhile: 8080)'] }, 'God speed is off. Write the report now, leading with these rulings and pinned questions; from the next request on, ask the user at forks again.\n- S2 · question: Which port? (meanwhile: 8080)'],
+    ['lifted with no ruling', 'lifted', undefined, { count: 0, lines: [] }, 'God speed is off. Ask the user at forks again.'],
+    ['not-an-order with no ruling', 'not-an-order', undefined, { count: 0, lines: [] }, 'God speed is off. Ask the user at forks again.'],
+    ['resolved with the rulings log unread', 'resolved', undefined, null, `${BARE} The rulings log could not be read: lead the report with the rulings you logged in this run and the questions still pinned.`],
+    ['lifted with the rulings log unread', 'lifted', undefined, null, 'God speed is off. Ask the user at forks again.'],
+  ] as const)('the model ends it %s', (_name, status, noRulings, end, text) => {
+    expect(toolLift(ON, { status, reason: ' all 12 tests pass ', noRulings, now: T + 9 }, end)).toEqual(text === null ? { deny: NO_RULINGS } : { text, next: { ...ENDED, status } });
   });
 
   it.each([
@@ -85,7 +96,7 @@ describe('switch', () => {
     ['status', ENDED, false, 'God speed is off: resolved 11m ago: all 12 tests pass', false],
     ['status', { ...ENDED, status: null }, false, 'God speed is off: lifted by the model 11m ago: all 12 tests pass', false],
     ['status', switchOff(ON, 'band', T + 9), false, 'God speed is off.', false],
-    ['maybe', OFF, true, 'Usage: /god-speed [on|off|status]; bare /god-speed toggles.', false],
+    ['maybe', OFF, true, 'Usage: /god-speed [on|off|status|decisions]; bare /god-speed toggles.', false],
   ] as const)('/god-speed %j from %o (user %s)', (args, s, isUser, text, isOn) => {
     const out = commandRun(s, args, isUser, T + 12 * 60_000);
     expect([out.text, out.next.isOn]).toEqual([text, isOn]);

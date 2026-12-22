@@ -64,16 +64,20 @@ suite('libexec/doctor', () => {
       row('2026-11-29T23:00:00.000Z', 'plugin-log-rows-dropped', 'before since') +
       row('2026-11-30T12:00:00.500Z', 'plugin-log-rows-dropped', 'first') +
       row('2026-12-01T08:00:00.000Z', 'unlisted-error', 'odd') +
+      row('2026-12-01T08:30:00.000Z', 'card-press-failed', 'the press on keep failed: EACCES') +
       'not json at all\n');
     writeFileSync(join(dir, 'errors.jsonl.1'), row('2026-12-01T09:30:00.000Z', 'plugin-log-rows-dropped', '3 unwritten rows were dropped\npast the hold'));
     writeFileSync(join(dir, 'warnings.jsonl'),
       row('2026-12-01T10:56:11.123Z', 'state-file-failed', 'writing the state file failed: EACCES') +
+      row('2026-12-01T10:57:00.000Z', 'undo-unlogged', 'logging the undo in the prompt failed: EACCES') +
       row('2026-12-01T10:00:00.000Z', 'unlisted-warning', 'x') + row('2026-12-01T10:00:01.000Z', 'unlisted-warning', 'y'));
-    expect(doctor({ PLUGIN_LOG_DIR: `${root}/`, HOME: home }).lines.slice(1, 6)).toEqual([
+    expect(doctor({ PLUGIN_LOG_DIR: `${root}/`, HOME: home }).lines.slice(1, 8)).toEqual([
+      `FAIL errors: 1 card-press-failed rows since ${SINCE}, last 2026-12-01T08:30:00Z: the press on keep failed: EACCES — fix: say it in chat instead (keep, undo or your answer); read the named cause`,
       `FAIL errors: 2 plugin-log-rows-dropped rows since ${SINCE}, last 2026-12-01T09:30:00Z: 3 unwritten rows were dropped past the hold — fix: make the plugin log folder writable and clear a stale lock`,
       `WARN errors: 1 unlisted-error rows since ${SINCE}, last 2026-12-01T08:00:00Z: odd`,
       `WARN errors: 1 rows without a readable ts in ${dir}/errors.jsonl ${dir}/errors.jsonl.1`,
       `WARN warnings: 1 state-file-failed rows since ${SINCE}, last 2026-12-01T10:56:11Z: writing the state file failed: EACCES — fix: make the stateFile folder writable, or set stateFile empty`,
+      `WARN warnings: 1 undo-unlogged rows since ${SINCE}, last 2026-12-01T10:57:00Z: logging the undo in the prompt failed: EACCES — fix: press undo again in the Sticky pane; the model read your undo, the log did not take it`,
       `ok warnings: 2 other warning rows since ${SINCE}`,
     ]);
   });

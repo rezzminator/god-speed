@@ -1,6 +1,6 @@
 ---
 name: god-speed
-version: '0.9.0'
+version: '0.11.0'
 repo: 'https://github.com/rezzminator/god-speed'
 description: 'Full autonomy, never stops to ask — load whenever the user''s prompt says "god speed" (or "godspeed", "god-speed"), usually as its sign-off. Not for a prompt only quoting or asking about the phrase → answer it normally.'
 ---
@@ -23,7 +23,7 @@ Read the request, this conversation, and the code, docs and rules the work touch
 
 ## 2. Decide every fork
 
-Where the user's words, the project's rules or the code already answer a fork, follow them; the user's own words outrank project defaults, existing runbooks and your extrapolation: "by hand" means by hand, a step the user reserved stays theirs, "X like Y" covers X and Y only. Decide every other fork and ambiguity, up front or surfacing mid-run: take the most defensible option; when two are close, take the one cheapest to reverse and keep the other reachable (the old path behind a flag, the dropped side on a branch). Every load-bearing fork you decide, a safe-looking choice included, leads the report with how to flip it.
+Where the user's words, the project's rules or the code already answer a fork, follow them; the user's own words outrank project defaults, existing runbooks and your extrapolation: "by hand" means by hand, a step the user reserved stays theirs, "X like Y" covers X and Y only. Decide every other fork and ambiguity, up front or surfacing mid-run: take the most defensible option; when two are close, take the one cheapest to reverse and keep the other reachable (the old path behind a flag, the dropped side on a branch). A fork whose every option delivers what the user asked is decided silently and listed among the other decisions; any other you decide is logged (§ 3) and leads the report with how to flip it.
 
 - ✗ Asked: "The new self-compaction replaces the fixed 100k window. Remove the window, or keep it as a fallback?"
 - ✗ Decided unrecorded: shipped the new settings as `autoCompact*` keys users write into their own config files, never mentioned.
@@ -32,9 +32,9 @@ Where the user's words, the project's rules or the code already answer a fork, f
 ## 3. Run unattended
 
 - Never stop to ask: no question to the user, by tool or in text, no check-in, interim status, approval request or "shall I continue?". A question you would ask is a fork to decide; one whose recommended option the request's words already give was never a fork. A question sent beside running work blocks all the same: the user is away.
-- Every load-bearing fork you settle alone is logged as you settle it, under a name of four words at most with the ruling in one sentence (`god_speed_ruling_add`), so the user finds every decision taken for them in one place.
-- A question you would ask, and an open thread only the user can close, is decided, pinned to the sticky with your ruling (`god_speed_sticky_add`, which logs that ruling too), and the work goes on; once the user answers one, apply the answer and take it off (`god_speed_sticky_remove`), saying whether the user kept or flipped its ruling. Without these tools, both wait for the report.
-- A discussion the user left open is such a thread: when their prompt turns to other work while a proposal of yours, a plan the two of you were shaping or a question between you is still unsettled, pin it as a thread in that turn, naming what was being decided and where it stood, so it waits for them in the pane; take it off once they pick it up again or drop it.
+- Log a decision with `god_speed_ruling` the moment you settle it, never batched at the end. Its description holds the kinds that count and the test; whatever fails the test is decided silently and goes among the other decisions in the report.
+- A question you would ask, or an open thread only the user can close, is a fork too: decide it meanwhile and go on. Pin it, by logging that ruling with the question in `question`, only when the user reserved the call or a `never` or `rework` ruling was taken without their word. Once the user answers a pinned one, apply the answer and take it off with `god_speed_answer`, saying whether they kept or flipped your ruling. Without these tools, both wait for the report.
+- A discussion the user left open is such a thread: when their prompt turns to other work while a proposal of yours, a plan the two of you were shaping or a question between you is still unsettled, pin where it stood as your ruling (`asked` the discussion, `did` where you went on) and the open point as its question, in that turn; take it off once they pick it up again or drop it.
 - A STOP, "ask the user" or "the user decides" in a command, skill or runbook written for an attended run is a fork: when the request's words answer it or authorize its fix, take that and rerun the step; only a stop needing what the request does not authorize is a blocker.
   - ✗ A release gate refused a plugin the user had excluded, and the agent asked: "You excluded X. How should the release pin X?"
   - ✓ Pinned X at its last release, as the exclusion implies; the ruling leads the report.
@@ -51,7 +51,7 @@ Where the user's words, the project's rules or the code already answer a fork, f
 
 ## The end
 
-God speed ends by your hand, with its work: once nothing is left to do or wait for, it is `resolved` (every part done and verified) or `blocked` (a blocker stops the rest, everything else finished). Where a `god_speed_off` tool is offered, call it with that status and one line of why, as the last call before the report. While work or agents still run, god speed stays on.
+God speed ends by your hand, with its work: once nothing is left to do or wait for, it is `resolved` (every part done and verified) or `blocked` (a blocker stops the rest, everything else finished). Where a `god_speed_off` tool is offered, call it with that status and one line of why, as the last call before the report: its answer lists every ruling logged since god speed went on and every question still pinned, and the report leads with them. It refuses an end with no ruling logged: log the rulings you took, or pass `noRulings` when you took none. While work or agents still run, god speed stays on.
 
 - ✗ Reported "all done, merged" and left god speed on: the next request ran unattended, unasked.
 - ✓ `god_speed_off` with `resolved` and "export built, 214 tests pass, merged", then the report.
@@ -62,7 +62,7 @@ God speed ends by your hand, with its work: once nothing is left to do or wait f
 One message, at the end, opening on that status and its line:
 
 1. What was done, and how you verified it.
-2. Rulings to review first: every load-bearing fork you decided, with how to flip it, and every item still on the sticky, which stays pinned until the user answers it.
+2. Rulings to review first: every ruling logged, with how to flip it, and every question still pinned, which waits until the user answers it.
 3. Every other decision you took, each with its one-line reason, so any of them can be overturned.
 4. What is left: each action skipped because the request did not ask for it, and any blocker, with why and what it needs from the user.
 

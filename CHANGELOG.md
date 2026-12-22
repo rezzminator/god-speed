@@ -2,6 +2,27 @@
 
 Every release of god-speed. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `god-speed--v<version>`, with a GitHub release carrying the section below.
 
+## [1.2.0] — 2026-12-22
+
+- change: `god_speed_ruling` takes `kind` (`scope`, `outward`, `loss`, `spend`, `unchecked`, `behaviour`, `foundation`), `name`, `asked`, `did`, `undo` and `reversal` (`step`, `rework`, `never`) in place of `text`, plus the optional `question`; only a decision that changes what the user gets is logged, and the description gives the test. Migrate: a caller of the old `text` sets `did` and the new fields; a log line written with `text` still reads, as a dim `note` that reverses in `step`. The tool definitions together stay under 3,700 characters.
+- feat: the `Sticky` pane reads as a titled index. Its head says what is left for you (`1 needs you · 5 to review`); each pinned question is an open card, each standing decision one titled row with what you got beneath it, hardest to undo first, a rule between rows; a press opens a row to what you asked, what you got and how to undo it, and answered decisions fold behind `▸ 3 settled`. No question or outcome is cut.
+- feat: answer a decision by a press: `keep` logs it, `keep all` logs every decision left to review, `undo` puts the undo words in your prompt and `answer` starts your answer there; an undo counts once you send it. The model is told of what you kept or undid.
+- feat: an opened decision carries `dismiss`, which folds it back to its one-line title and settles nothing; a second press on the title still does the same.
+- feat: the three tools' calls draw in the transcript as readable rows in place of raw arguments: a decision by its title, the end of god speed as a receipt of every decision of the run with the same answers on it. The full view (ctrl+o) keeps every character.
+- feat: `/god-speed decisions`, or a press on the band's count, opens the pane. While god speed is off and a question waits with the pane closed, one band row says so.
+- change: the band counts `2 need you` and `3 to review` in place of `2 on the sticky` and `5 rulings (3 live)`.
+- feat: the plugin log records everything that happens: each decision, refusal, answer, press, command, held prompt, line told to the model, compaction, and pane opened or closed, beside the switch; the doctor names a fix for every error and warning.
+- change: the law (0.11.0) logs only decisions that pass the test the tool names, decides silently a fork whose every option delivers what was asked, and pins a question only when the user reserved it or a `never` or `rework` ruling was taken without their word; the texts after a compaction and the end list read `R4 scope · name: did (undo: undo)`, `never` first.
+- fix: the model's ruling tools are offered to the main chat from its first request, god speed on or off; before, they were offered only while god speed was on, which a loop's first request never sees, so no model could call them. A call god speed does not allow is refused with one line; sub-agents still get none.
+- change: `god_speed_ruling_add` and `god_speed_sticky_add` are one tool, `god_speed_ruling` (`name`, `text`, optional `question` that pins the ruling for your answer), and `god_speed_sticky_remove` is `god_speed_answer`; no model could call the old names, so nothing migrates. The tool definitions are leaner, under 2,200 characters together.
+- feat: `god_speed_off` ending `resolved` or `blocked` answers with every ruling logged since god speed went on and every question still pinned, which the report leads with, and refuses an end with no ruling logged unless the call says `noRulings: true`.
+- feat: a main-chat `AskUserQuestion` call under god speed is refused, telling the model to decide the fork and log it with the question attached.
+- fix: a prompt that only talks about the phrase no longer turns god speed on: the phrase counts opening or closing the prompt's first or last line, and the `phrases` option follows the same rule.
+- feat: the law (0.10.0) has the model log each fork as it settles it, pin a question or an open thread through its ruling, and lead the report with what `god_speed_off` lists.
+- fix: the phrase typed while a turn runs turns god speed on as soon as the turn takes it in — at the next tool result or the turn's end — where before it waited for the next turn to start, so a long turn ran on with god speed off.
+- change: the decision log is written before the work: the model is reminded once per god speed run, at its first tool result, to log a decision before acting on it; a field longer than the tool shows is logged up to twice that length instead of refused, and a name is no longer refused for its word count.
+- fix: the `Sticky` pane redraws when a decision is logged and reads the decision log when it draws, so it no longer shows an empty card or an empty pane after a reload.
+
 ## [1.1.1] — 2026-12-19
 
 - fix: a prompt typed over a running turn and then pulled back no longer turns god speed on or adds a request; its effect waits until the transcript shows it delivered.
