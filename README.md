@@ -80,7 +80,7 @@ The skill lives in the model's context: you cannot see whether it is on, and the
 export CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1
 
 # 2. Install
-claude plugin marketplace add rezzminator/god-speed
+claude plugin marketplace add rezzminator/professor
 claude plugin install god-speed@professor
 ```
 
