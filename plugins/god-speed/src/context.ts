@@ -38,7 +38,7 @@ function onOwed(s: GodSpeed): boolean {
 
 /** Whether the switch owes the model a line: on or off differs from what it was last told, or a compaction restates it. */
 export function lineOwed(s: GodSpeed): boolean {
-  return onOwed(s) || (!s.isOn && (s.told === 'on' || (s.told === 'off' && s.restate)));
+  return onOwed(s) || (!s.isOn && (s.told === 'on' || s.restate));
 }
 
 /** Whether wording the owed line needs the model's context read: an on line is owed and the law's presence is unknown. */
@@ -49,11 +49,15 @@ export function lawLookNeeded(s: GodSpeed): boolean {
 /**
  * The line the switch owes the model, edge-triggered: the law only when it is not in the context (`lawInContext`, the
  * resolved `hasLaw`), one short line when it is, nothing when the model already knows. A restate after a compaction
- * also lists the open sticky items and the live rulings, so the model still knows what it pinned and decided.
+ * also lists the open sticky items and the live rulings, so the model still knows what it pinned and decided; a chat
+ * never told about the switch, which may have logged with god speed off, gets those lists alone.
  */
 export function owedLines(s: GodSpeed, law: string, lawInContext: boolean, sticky: GodSpeedSticky = STICKY_EMPTY, rulings: RulingsLog = RULINGS_EMPTY): { lines: string[]; next: GodSpeed } {
   const owed = switchOwedLines(s, law, lawInContext);
-  return s.restate && owed.lines.length > 0 ? { ...owed, lines: [...owed.lines, ...stickyLines(sticky, (item) => rulingMeanwhile(rulings, item)), ...rulingLines(rulings, sticky)] } : owed;
+  const isUntold = !s.isOn && s.told === null;
+  if (!s.restate || (owed.lines.length === 0 && !isUntold)) return owed;
+  const lines = [...owed.lines, ...stickyLines(sticky, (item) => rulingMeanwhile(rulings, item)), ...rulingLines(rulings, sticky)];
+  return { lines, next: { ...owed.next, restate: false } };
 }
 
 function switchOwedLines(s: GodSpeed, law: string, lawInContext: boolean): { lines: string[]; next: GodSpeed } {

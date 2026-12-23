@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, Register, RenderElement, Timer } from 'claude-code';
 import { bandLayout, CAP, LIFT_LABEL } from '../src/band';
-import type { CardNode, Press } from '../src/card';
+import { elements, type CardNode, type Press } from '../src/card';
 import { inkOn } from '../src/color';
 import { COMMAND_SPEC, commandHolder } from '../src/command';
 import { askRefusal, lawBody, lawLookNeeded, lawNeedle, lineOwed, messagesHoldText, owedLines, promptContext, promptSwitch, skillNamesGodSpeed, skillRefusal } from '../src/context';
@@ -47,8 +47,8 @@ const STICKY = atom({ plugin: 'god-speed', key: 'sticky' } as const, STICKY_EMPT
 const FRAME = atom({ plugin: 'god-speed', key: 'frame' } as const, 0);
 
 type Log = { queue: PluginLogQueue; session?: string };
-/** The rulings log as last read or written, for the session whose file `path` is. */
-type Rulings = { session: string; path: string; log: RulingsLog };
+/** The rulings log as last read or written, for the session whose file `path` is under the option `stateFile`. */
+type Rulings = { session: string; stateFile: string; path: string; log: RulingsLog };
 type State = {
   options: Options;
   law?: string;
@@ -298,15 +298,19 @@ async function rulingsFileRead($: EngineInterface, path: string): Promise<string
   return (await $.fs.exists(path)) ? await $.fs.read(path) : '';
 }
 
-/** The rulings log, read from its file once per session (the state file's folder, its name `rulings.{session}.jsonl`). */
+/**
+ * The rulings log, read from its file once per session and state file (the state file's folder, its name
+ * `rulings.{session}.jsonl`): a drawing may read it before the start read the options, so the option is part of the key.
+ */
 async function rulingsLoad(st: State, $: EngineInterface): Promise<Rulings> {
-  const session = await $.session.id();
-  if (st.rulings?.session === session) return st.rulings;
-  const path = stateFilePath(rulingsFileBase(st.options.stateFile, DEFAULT_STATE_FILE), session, await $.env.get('HOME'));
+  const session = await $.session.id(), stateFile = st.options.stateFile;
+  if (st.rulings?.session === session && st.rulings.stateFile === stateFile) return st.rulings;
+  const path = stateFilePath(rulingsFileBase(stateFile, DEFAULT_STATE_FILE), session, await $.env.get('HOME'));
   const log = rulingsParse(await rulingsFileRead($, path));
   if (log.skipped > 0) plog(st, $, 'warning', 'rulings-lines-skipped', `god-speed: ${log.skipped} line(s) of ${path} did not parse and were skipped`, 'rulingsLoad', { path, skipped: log.skipped });
-  st.rulings = { session, path, log };
-  return st.rulings;
+  const loaded: Rulings = { session, stateFile, path, log };
+  if (st.options.stateFile === stateFile) st.rulings = loaded;
+  return loaded;
 }
 
 /**
@@ -316,7 +320,7 @@ async function rulingsLoad(st: State, $: EngineInterface): Promise<Rulings> {
  * read cap; a log nearing that size needs a ranged read or a rotation.
  */
 async function rulingsChange<T extends { line: string; next: RulingsLog }>(st: State, $: EngineInterface, step: (log: RulingsLog) => T | { deny: string } | null): Promise<T | { deny: string } | null> {
-  const { session, path } = await rulingsLoad(st, $);
+  const { session, stateFile, path } = await rulingsLoad(st, $);
   for (let attempt = 0; ; attempt += 1) {
     const isThere = await $.fs.exists(path);
     const version = isThere ? (await $.fs.stat(path)).version : 0;
@@ -326,7 +330,7 @@ async function rulingsChange<T extends { line: string; next: RulingsLog }>(st: S
     if (out === null || 'deny' in out) return out;
     const written = await $.fs.write(path, rulingsFileText(before, out.line), { ifVersion: version });
     if (written.isSet) {
-      st.rulings = { session, path, log: out.next };
+      st.rulings = { session, stateFile, path, log: out.next };
       await paneSync(st, $, 'rulingsChange');
       redraw(st, $, 'rulingsChange');
       return out;
@@ -500,12 +504,12 @@ function notesTake(st: State): string[] {
   return st.notes.splice(0);
 }
 
-/** A drawing's plain nodes as the surface's elements, each button running its own press. */
-function drawn(st: State, $: EngineInterface, ui: Record<'Box' | 'Text' | 'Button', (props: never) => unknown>, node: CardNode | string): unknown {
-  if (typeof node === 'string') return node;
-  const children = (node.children ?? []).map((child) => drawn(st, $, ui, child)), press = node.press;
-  const props = { ...node.props, ...(children.length === 0 ? {} : { children }), ...(press === undefined ? {} : { onPress: () => cardPress(st, $, press) }) };
-  return ui[node.type](props as never);
+/** A drawing's plain nodes as the surface's elements, each button running its own press; a node `part` cannot draw is left out and logged. */
+function drawn(st: State, $: EngineInterface, ui: Record<'Box' | 'Text' | 'Button', (props: never) => unknown>, tree: CardNode, part: string): unknown {
+  return elements(tree, (node, children) => {
+    const press = node.press;
+    return ui[node.type]({ ...node.props, ...(children.length === 0 ? {} : { children }), ...(press === undefined ? {} : { onPress: () => cardPress(st, $, press) }) } as never);
+  }, (error) => drawFailed(st, $, part, error));
 }
 
 /** A drawing that broke: Claude Code's own shows in its place, and the cause is a row once. */
@@ -623,11 +627,11 @@ export const register: Register = (on, config) => {
     return { result: settled.text, content: [{ type: 'text', text: settled.text }] };
   }).catch(($, e, next) => toolFailed(st, $, OFF_TOOL, next.error, TOOL_TEXT.offFailed));
 
-  // A ruling: logged while god speed is on; with a question, pinned first so its log line names the item.
+  // A ruling: logged god speed on or off, the switch untouched; with a question, pinned first so its log line names the item.
   on('tool.run', { tool: RULING_LISTED }, async ($, e) => {
     const now = await $.clock.now();
     const input = e as unknown as { kind?: unknown; name?: unknown; asked?: unknown; did?: unknown; undo?: unknown; reversal?: unknown; question?: unknown };
-    const call = rulingCheck({ ...(e.agentId === undefined ? {} : { agentId: e.agentId }), isOn: switchRead(await read($, SWITCH)).isOn, kind: input.kind, name: input.name, asked: input.asked, did: input.did, undo: input.undo, reversal: input.reversal, question: input.question });
+    const call = rulingCheck({ ...(e.agentId === undefined ? {} : { agentId: e.agentId }), kind: input.kind, name: input.name, asked: input.asked, did: input.did, undo: input.undo, reversal: input.reversal, question: input.question });
     if ('deny' in call) return refused(st, $, 'ruling-refused', 'tool.run', call.deny, { kind: input.kind, name: input.name, agentId: e.agentId });
     let pinned: { item: GodSpeedStickyItem; count: number } | undefined;
     if (call.question !== '') {
@@ -752,8 +756,12 @@ export const register: Register = (on, config) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e);
     const s = switchRead(await read($, SWITCH));
-    const waiting = waitingOf(rulingsKnown(st), stickyRead(await read($, STICKY)));
-    const isPaneShown = !s.isOn && waiting.needing > 0 && (await $.ui.panes()).some((pane) => pane.id === PANE && pane.isShown);
+    // Loaded here too: a reloaded plugin draws before any start or tool call read the file.
+    let log = rulingsKnown(st);
+    try { log = (await rulingsLoad(st, $)).log; }
+    catch (error) { drawFailed(st, $, 'band counts', error); }
+    const waiting = waitingOf(log, stickyRead(await read($, STICKY)));
+    const isPaneShown = !s.isOn && waiting.needing + waiting.toReview > 0 && (await $.ui.panes()).some((pane) => pane.id === PANE && pane.isShown);
     const layout = bandLayout(s, { columns: e.props.bodyColumns, now: await $.clock.now(), frame: await read($, FRAME), isWorking: e.props.isWorking, motion: st.options.motion, mode: st.options.band, ...waiting, isPaneShown });
     if (layout === null) return next(e);
     const { Box, Button, Text } = $.ui.resolve(e);
@@ -773,7 +781,7 @@ export const register: Register = (on, config) => {
     const fill = st.options.color, ink = inkOn(fill);
     const tone = { strong: { bold: true, color: fill }, plain: { color: fill }, quiet: { color: fill, dimColor: true, italic: true }, sep: { dimColor: true }, success: { bold: true, color: 'success' }, error: { bold: true, color: 'error' } } as const;
     const pill = [
-      <Text key="trail" color={fill} wrap="truncate">{layout.kind === 'outcome' ? layout.trail.replace(/^ /, '') : layout.trail}</Text>,
+      <Text key="trail" color={fill} wrap="truncate">{layout.trail}</Text>,
       ...layout.title.map((piece, i) => <Text key={`t${i}`} bold color={piece.lit ? fill : ink} backgroundColor={piece.lit ? ink : fill} wrap="truncate">{piece.text}</Text>),
       layout.cap ? <Text key="cap" color={fill}>{CAP}</Text> : null,
     ];
@@ -782,13 +790,13 @@ export const register: Register = (on, config) => {
       return piece.isPane === true ? <Button key={`god-speed-pane-${i}`} plain onPress={() => paneOpen(st, $, 'band')}>{fact}</Button> : fact;
     });
     // The model's outcome: the pill, pressed like the off row to turn god speed on again, then what waits on the user,
-    // pressed to open the pane. The pill's own button cell is the one its trail gives up, so it sits where it does while on.
+    // pressed to open the pane. The pill is one run of Text, all a button holds, so it sits where it does while on.
     if (layout.kind === 'outcome') {
       const at = layout.facts.findIndex((piece) => piece.isPane === true), head = at < 0 ? facts.length : at;
       return (
         <Box flexDirection="row" marginTop={gap}>
           <Button key="god-speed-on" plain onPress={() => bandPress(st, $, 'on')}>
-            <Box flexDirection="row">{pill}{facts.slice(0, head)}</Box>
+            <Text wrap="truncate">{pill}{facts.slice(0, head)}</Text>
           </Button>
           {facts.slice(head)}
         </Box>
@@ -814,7 +822,7 @@ export const register: Register = (on, config) => {
     // Loaded here too: a reloaded plugin draws before any start or tool call read the file.
     const { log } = await rulingsLoad(st, $);
     if (sticky.items.length === 0 && log.rulings.length === 0) return <Box><Text dimColor>Nothing on the sticky.</Text></Box>;
-    return drawn(st, $, ui as never, paneTree(sticky, log, { columns: e.props.bodyColumns, rows: e.props.scroll.bodyRows, now: await $.clock.now(), opened: st.opened })) as RenderElement;
+    return drawn(st, $, ui as never, paneTree(sticky, log, { columns: e.props.bodyColumns, rows: e.props.scroll.bodyRows, now: await $.clock.now(), opened: st.opened }), 'Sticky pane') as RenderElement;
   }).catch(($, e, next) => {
     drawFailed(st, $, 'Sticky pane', next.error);
     return next(e);
@@ -825,7 +833,7 @@ export const register: Register = (on, config) => {
     if (!GOD_SPEED_TOOLS.includes(props.tool)) return next(e);
     const { log } = await rulingsLoad(st, $);
     const tree = callRow(props, log, stickyRead(await read($, STICKY)), { columns: e.viewport?.columns ?? FALLBACK_COLUMNS, now: await $.clock.now(), opened: st.opened });
-    return tree === undefined ? next(e) : drawn(st, $, $.ui.resolve(e) as never, tree) as RenderElement;
+    return tree === undefined ? next(e) : drawn(st, $, $.ui.resolve(e) as never, tree, 'tool row') as RenderElement;
   }).catch(($, e, next) => {
     drawFailed(st, $, 'tool row', next.error);
     return next(e);

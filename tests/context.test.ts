@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askRefusal, lawBody, lawNeedle, messagesHoldText, promptContext, skillNamesGodSpeed, skillRefusal } from '../plugins/god-speed/src/context';
+import { askRefusal, lawBody, lawNeedle, lineOwed, messagesHoldText, promptContext, skillNamesGodSpeed, skillRefusal } from '../plugins/god-speed/src/context';
 import { DEFAULT_PHRASE, phrasesCompile } from '../plugins/god-speed/src/phrase';
 import { RULINGS_EMPTY, rulingsParse, type RulingsLog } from '../plugins/god-speed/src/rulings';
 import { STICKY_EMPTY, stickyLines, type GodSpeedSticky } from '../plugins/god-speed/src/sticky';
@@ -8,6 +8,9 @@ import { OFF, switchCompacted, switchOff, switchOn, type GodSpeed } from '../plu
 const patterns = phrasesCompile([DEFAULT_PHRASE]).patterns;
 const LAW = 'THE LAW';
 const ON_PROMPT = 'God speed is on: the user turned it on with this prompt. Its law follows and binds until god speed ends; do not load the god-speed skill.';
+
+const PINNED_LINE_TEXT = 'Still on the sticky, waiting on the user; take each off with god_speed_answer once the user answers it:\n- S1 · question: Keep the old route? (meanwhile: kept behind a flag)';
+const RULED_LINE_TEXT = 'Rulings you took for the user that still stand; each holds until the user reverses it:\n- R1 Window fallback: Kept the 100k window behind compact.window.';
 
 describe('context', () => {
   it('strips the frontmatter from the law', () => {
@@ -107,9 +110,13 @@ describe('context', () => {
     expect(say(first.next, 'hi', 4).context).toEqual([]);
   });
 
-  it('a chat that never used god speed gets no line after a compaction', () => {
+  it('a chat that never used god speed gets after a compaction only what it logged with god speed off, once', () => {
     const compacted = switchCompacted(OFF);
-    expect(say(compacted, 'hi', 1)).toEqual({ next: compacted, context: [] });
+    expect(say(compacted, 'hi', 1)).toEqual({ next: { ...compacted, restate: false }, context: [] });
+    const first = promptContext(compacted, { text: 'go', isUser: true, now: 3 }, patterns, LAW, false, PINNED, RULED);
+    expect(first.context).toEqual([PINNED_LINE_TEXT, RULED_LINE_TEXT]);
+    expect(promptContext(first.next, { text: 'go', isUser: true, now: 4 }, patterns, LAW, false, PINNED, RULED).context).toEqual([]);
+    expect(lineOwed(compacted)).toBe(true);
   });
 
   it('the hasLaw known wins over a look the adapter made', () => {

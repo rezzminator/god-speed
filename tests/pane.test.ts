@@ -9,8 +9,8 @@ const ruling = (id: number, name: string, extra: Partial<Ruling> = {}): Ruling =
 const logOf = (...rulings: Ruling[]): RulingsLog => ({ rulings, next: rulings.length + 1, skipped: 0 });
 const view = (extra: Partial<PaneView> = {}): PaneView => ({ columns: 30, rows: 100, now: NOW, opened: new Set(), ...extra });
 const RULE = '─'.repeat(30);
-/** A closed row at 30 columns: one cell is its button's. */
-const closed = (name: string, mark: string) => `▌ ${name}${' '.repeat(29 - 2 - name.length - mark.length)}${mark}`;
+/** A closed row at 30 columns. */
+const closed = (name: string, mark: string) => `▌ ${name}${' '.repeat(30 - 2 - name.length - mark.length)}${mark}`;
 
 describe('pane', () => {
   const pinned: GodSpeedSticky = { next: 4, items: [{ id: 1, kind: 'question', text: 'First?', ruling: 'One done', at: 1 }, { id: 2, kind: 'question', text: 'Second?', ruling: 'gone', at: 2 }, { id: 3, kind: 'question', text: 'Third?', ruling: 'Three done', at: 3 }] };

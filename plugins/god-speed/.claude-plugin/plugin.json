@@ -30,7 +30,7 @@
     "band": {
       "type": "string",
       "title": "band: when the row above the prompt shows",
-      "description": "on: while god speed is on, and while off only for the model's outcome or a question waiting unseen; always: in both states (on in its colour, off one dim row); never: no row.",
+      "description": "on: while god speed is on, and while off only for the model's outcome, or a question or decision waiting with the pane closed; always: in both states (on in its colour, off one dim row); never: no row.",
       "default": "on"
     },
     "color": {

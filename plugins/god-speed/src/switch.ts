@@ -62,9 +62,9 @@ export function switchAnswered(s: GodSpeed): GodSpeed {
   return s.isUnread ? { ...s, isUnread: false } : s;
 }
 
-/** After a main-chat compaction: whether the law survived the summary is unknown, and a chat told anything is told again. */
+/** After a main-chat compaction: whether the law survived the summary is unknown, and what the model knew is restated. */
 export function switchCompacted(s: GodSpeed): GodSpeed {
-  return { ...s, hasLaw: null, restate: s.told !== null ? true : s.restate };
+  return { ...s, hasLaw: null, restate: true };
 }
 
 /**

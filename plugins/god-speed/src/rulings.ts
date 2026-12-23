@@ -1,4 +1,4 @@
-// The rulings log: every fork the model settled alone under god speed, and the user's later verdict on each, one JSON
+// The rulings log: every fork the model settled for the user, god speed on or off, and the user's later verdict on each, one JSON
 // line an entry in an append-only file per session beside the state file. Every rule is here; the adapter reads the
 // file and appends each line this module words; `pane` draws the log in the Sticky pane.
 
@@ -93,10 +93,9 @@ export function rulingLogged(log: RulingsLog, entry: { name: string; kind: Rulin
 
 export type RulingFields = { name: string; kind: RulingKind; asked: string; did: string; undo: string; reversal: RulingReversal; question: string };
 
-/** A `god_speed_ruling` call, trimmed, its question '' when absent; a sub-agent, an off switch and a bad field are refused. */
-export function rulingCheck(call: { agentId?: string; isOn: boolean; kind: unknown; name: unknown; asked: unknown; did: unknown; undo: unknown; reversal: unknown; question?: unknown }): { deny: string } | RulingFields {
+/** A `god_speed_ruling` call, trimmed, its question '' when absent; a sub-agent and a bad field are refused. */
+export function rulingCheck(call: { agentId?: string; kind: unknown; name: unknown; asked: unknown; did: unknown; undo: unknown; reversal: unknown; question?: unknown }): { deny: string } | RulingFields {
   if (call.agentId !== undefined) return { deny: TOOL_TEXT.rulingSubAgent };
-  if (!call.isOn) return { deny: TOOL_TEXT.rulingOff };
   const kind = field(call.kind), name = field(call.name), asked = field(call.asked), did = field(call.did), undo = field(call.undo), reversal = field(call.reversal), question = field(call.question);
   if (!isKind(kind)) return { deny: TOOL_TEXT.rulingNoKind };
   if (name === '') return { deny: TOOL_TEXT.rulingNoName };

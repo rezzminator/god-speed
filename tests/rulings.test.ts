@@ -11,7 +11,7 @@ const N3 = '{"at":"2026-12-12T10:06:00Z","id":3,"kind":"loss","name":"Archive re
 const N4 = '{"at":"2026-12-12T10:07:00Z","id":4,"kind":"scope","name":"No import","asked":"export orders to CSV","did":"built the export only","undo":"say add import","reversal":"rework","sticky":5}';
 const N5 = '{"at":"2026-12-12T10:08:00Z","id":5,"kind":"scope","name":"Plain export","asked":"export orders","did":"CSV only","undo":"say add JSON","reversal":"step"}';
 const MIXED = rulingsParse([R1, R2, A2, N3, N4, N5].join('\n'));
-const GOOD = { isOn: true, kind: 'scope', name: 'Port choice', asked: 'serve the app', did: 'served it on port 8080', undo: 'say another port', reversal: 'step' };
+const GOOD = { kind: 'scope', name: 'Port choice', asked: 'serve the app', did: 'served it on port 8080', undo: 'say another port', reversal: 'step' };
 const check = (call: Record<string, unknown>) => rulingCheck({ ...GOOD, ...call });
 
 describe('rulings', () => {
@@ -77,7 +77,6 @@ describe('rulings', () => {
   const KINDS_REFUSAL = 'god_speed_ruling needs kind: scope, outward, loss, spend, unchecked, behaviour or foundation. A decision that fits none is craft: do not log it.';
   it.each([
     ['a sub-agent', { agentId: 'a1' }, 'Only the main chat logs rulings; return the ruling to your parent instead.'],
-    ['god speed off', { isOn: false }, 'God speed is off: put the decision in your reply, or ask the user.'],
     ['no kind', { kind: undefined }, KINDS_REFUSAL],
     ['an unknown kind', { kind: 'craft' }, KINDS_REFUSAL],
     ['no name', { name: 7 }, "god_speed_ruling needs name: the ruling's title, 2 to 4 words."],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clip, closedRow, KIND_TONE, openCard, openCardRows, peekRows, wrappedRows, type CardView } from '../plugins/god-speed/src/card';
+import { clip, closedRow, elements, KIND_TONE, openCard, openCardRows, peekRows, wrappedRows, type CardNode, type CardView } from '../plugins/god-speed/src/card';
 import type { Ruling } from '../plugins/god-speed/src/rulings';
 import { buttonsOf, linesOf } from '../plugins/god-speed/tests/lines';
 
@@ -31,16 +31,26 @@ describe('card', () => {
     ['a sentence of the old shape', NOTE, false, 'note', { dimColor: true }],
   ] as const)('a closed row marks %s', (_what, r, isWaiting, mark, props) => {
     const row = closedRow(r, { columns: 40, peek: false, foldKey: 'k', isWaiting });
-    expect(linesOf(row)).toEqual([`▌ ${r.name}${' '.repeat(39 - 2 - r.name.length - mark.length)}${mark}`]);
+    expect(linesOf(row)).toEqual([`▌ ${r.name}${' '.repeat(40 - 2 - r.name.length - mark.length)}${mark}`]);
     const title = (row.children![0] as { children: { props: unknown }[] }).children;
     expect(title[title.length - 1]!.props).toEqual(props);
     expect(buttonsOf(row, (b) => b.press)).toEqual(new Map([['k', { do: 'fold', key: 'k' }]]));
   });
 
+  it('a node that cannot be made is handed over and left out; its neighbours are still made', () => {
+    const failed: string[] = [];
+    const tree: CardNode = { type: 'Box', props: {}, children: [{ type: 'Button' as const, props: { key: 'bad' } }, { type: 'Text' as const, props: {}, children: ['kept'] }] };
+    const made = elements(tree, (node, children) => {
+      if (node.props.key === 'bad') throw new Error('refused');
+      return [node.type, ...children];
+    }, (error) => failed.push((error as Error).message));
+    expect([made, failed]).toEqual([['Box', ['Text', 'kept']], ['refused']]);
+  });
+
   it('a closed row peeks at what the person got, whole; too narrow for its mark, it keeps the title', () => {
-    expect(linesOf(closedRow(R, { columns: 30, peek: true, foldKey: 'k' }))).toEqual(['▌ Export only           scope', '  the export is built, the import is not'].map((l, i) => (i === 0 ? `▌ Export only${' '.repeat(29 - 2 - 11 - 5)}scope` : l)));
-    expect([peekRows(R, 41), peekRows(R, 40), peekRows(R, 22)]).toEqual([1, 2, 3]);
-    expect(linesOf(closedRow(R, { columns: 17, peek: false, foldKey: 'k' }))).toEqual(['▌ Export only']);
+    expect(linesOf(closedRow(R, { columns: 30, peek: true, foldKey: 'k' }))).toEqual(['▌ Export only           scope', '  the export is built, the import is not'].map((l, i) => (i === 0 ? `▌ Export only${' '.repeat(30 - 2 - 11 - 5)}scope` : l)));
+    expect([peekRows(R, 40), peekRows(R, 39), peekRows(R, 21)]).toEqual([1, 2, 3]);
+    expect([16, 17].map((columns) => linesOf(closedRow(R, { columns, peek: false, foldKey: 'k' })))).toEqual([['▌ Export only'], ['▌ Export…   scope']]);
   });
 
   it.each([

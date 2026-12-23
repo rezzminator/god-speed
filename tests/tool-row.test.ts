@@ -14,7 +14,7 @@ const logOf = (...rulings: Ruling[]): RulingsLog => ({ rulings, next: 9, skipped
 const PIN: GodSpeedSticky = { next: 3, items: [{ id: 2, kind: 'question', text: 'Which port?', ruling: 'x', at: 1 }] };
 const call = (name: string, input: unknown, output?: unknown, extra: Partial<CallProps> = {}): CallProps => ({ tool_use_id: 'c1', tool: `mcp__god-speed__god_speed_${name}`, input, output, isErrored: false, ...extra });
 const draw = (p: CallProps, log: RulingsLog = RULINGS_EMPTY, sticky: GodSpeedSticky = STICKY_EMPTY, opened: string[] = []) => callRow(p, log, sticky, { columns: 60, now: NOW, opened: new Set(opened) });
-const closed = (name: string, mark: string) => `▌ ${name}${' '.repeat(53 - 2 - name.length - mark.length)}${mark}`;
+const closed = (name: string, mark: string) => `▌ ${name}${' '.repeat(54 - 2 - name.length - mark.length)}${mark}`;
 
 describe('tool row', () => {
   it.each([

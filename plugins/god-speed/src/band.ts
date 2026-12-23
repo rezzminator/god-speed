@@ -122,7 +122,7 @@ function outcomeLayout(s: GodSpeed, since: number, width: number, view: BandView
 
 /** The row, or null where the band shows nothing for this state. */
 export function bandLayout(s: GodSpeed, view: BandView): BandOn | BandOutcome | BandOff | null {
-  const waiting = s.isOn || view.needing === 0 || view.isPaneShown ? '' : waitingText(view);
+  const waiting = s.isOn || view.needing + view.toReview === 0 || view.isPaneShown ? '' : waitingText(view);
   if (view.mode === 'never' || (view.mode === 'on' && !s.isOn && !outcomeShows(s) && waiting === '')) return null;
   const width = Math.max(0, view.columns);
   if (s.isOn) {
