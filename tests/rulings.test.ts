@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerText, promptAppended, RULINGS_EMPTY, rulingAnswered, rulingCheck, rulingLines, rulingLogged, rulingMeanwhile, rulingPinnedText, rulingsByWeight, rulingsCountText, rulingsEndLines, rulingsFileBase, rulingsFileText, rulingsKept, rulingsParse, rulingsUndone, stickyPressed, undoText, waitingOf } from '../plugins/god-speed/src/rulings';
+import { answerText, promptAppended, RULINGS_EMPTY, rulingAnswered, rulingCheck, rulingLines, rulingLogged, rulingMeanwhile, rulingPinnedText, rulingsByWeight, rulingsCountText, rulingsEndLines, rulingsFileBase, rulingsFileText, rulingsKept, rulingsParse, rulingsReset, rulingsTold, rulingsUndone, resetNote, stickyPressed, undoText, waitingOf } from '../plugins/god-speed/src/rulings';
 import { STICKY_EMPTY, type GodSpeedSticky } from '../plugins/god-speed/src/sticky';
 
 const NOW = Date.parse('2026-12-12T10:04:00Z');
@@ -198,5 +198,52 @@ describe('rulings', () => {
   it('counts rulings and the live ones', () => {
     expect(rulingsCountText(LOG)).toBe('2 rulings (1 live)');
     expect(rulingsCountText(MIXED)).toBe('5 rulings (4 live)');
+  });
+
+  const AT = '2026-12-12T10:04:00.000Z';
+  const NOTE = (went: string) => `The user pressed Reset and cleared the board: ${went} went. Do not log them again or list them in your report.`;
+  const STANDS = ' A cleared question was withdrawn without an answer, so the choice you made meanwhile stands.';
+
+  it('clears the board by one appended line that reads back the same, the numbers going on', () => {
+    const out = rulingsReset(MIXED, [5], NOW)!;
+    expect(out.line).toBe(`{"at":"${AT}","kind":"reset","rulings":[1,2,3,4,5],"items":[5]}\n`);
+    expect(out.cleared).toEqual({ rulings: [1, 2, 3, 4, 5], items: [5] });
+    expect([out.next.rulings, out.next.next, out.next.reset!.rulings, out.next.reset!.items]).toEqual([[], 6, MIXED.rulings, [5]]);
+    const text = [R1, R2, A2, N3, N4, N5].join('\n') + '\n' + out.line;
+    expect(rulingsParse(text)).toEqual(out.next);
+    expect(rulingLogged(out.next, { name: 'n', kind: 'scope', asked: 'a', did: 'd', undo: 'u', reversal: 'step', now: NOW }).id).toBe(6);
+    expect(rulingsKept(out.next, [1, 3], NOW)).toBeNull();
+    expect(rulingsUndone(out.next, undoText(MIXED.rulings[2]!) ?? undoText(MIXED.rulings[3]!)!, NOW)).toBeNull();
+    // A cleared number is not taken again by a line that reuses it.
+    expect(rulingsParse(text + N5).skipped).toBe(1);
+    expect(rulingsReset(out.next, [], NOW)).toBeNull();
+    expect(rulingsReset(RULINGS_EMPTY, [], NOW)).toBeNull();
+    expect(rulingsReset(RULINGS_EMPTY, [2], NOW)!.cleared).toEqual({ rulings: [], items: [2] });
+  });
+
+  it('owes one note for the resets not yet told, merged, less what is on its way', () => {
+    const first = rulingsReset(LOG, [], NOW)!;
+    expect(resetNote(first.next)).toEqual({ note: `${NOTE('2 rulings (R1, R2)')} Log only new decisions from here.`, told: { rulings: [1, 2], items: [] } });
+    const logged = rulingLogged(first.next, { name: 'n', kind: 'scope', asked: 'a', did: 'd', undo: 'u', reversal: 'step', sticky: 3, now: NOW });
+    const second = rulingsReset(logged.next, [3], NOW)!;
+    expect(resetNote(second.next)!.note).toBe(`${NOTE('3 rulings (R1, R2, R3) and 1 pinned question (S3)')}${STANDS} Log only new decisions from here.`);
+    expect(resetNote(second.next, first.cleared)!.note).toBe(`${NOTE('1 ruling (R3) and 1 pinned question (S3)')}${STANDS} Log only new decisions from here.`);
+    expect(resetNote(rulingsReset(RULINGS_EMPTY, [1, 2], NOW)!.next)!.note).toBe(`${NOTE('2 pinned questions (S1, S2)')}${STANDS} Log only new decisions from here.`);
+    const told = rulingsTold(second.next, first.cleared, NOW);
+    expect(told.line).toBe(`{"at":"${AT}","kind":"told","rulings":[1,2],"items":[]}\n`);
+    expect(resetNote(told.next)!.told).toEqual({ rulings: [3], items: [3] });
+    expect(rulingsParse([R1, R2, A2].join('\n') + '\n' + first.line + logged.line + second.line + told.line)).toEqual(told.next);
+    expect(resetNote(rulingsTold(told.next, { rulings: [3], items: [3] }, NOW).next)).toBeNull();
+    expect(resetNote(LOG)).toBeNull();
+  });
+
+  it.each(['"rulings":"1","items":[]', '"rulings":[0],"items":[]', '"rulings":[1]'])('skips a reset line with %s', (fields) => {
+    expect(rulingsParse(`${R1}\n{"at":"x","kind":"reset",${fields}}`)).toEqual({ ...rulingsParse(R1), skipped: 1 });
+  });
+
+  it('counts a cleared ruling of the run without listing it, one from before the run not', () => {
+    const cleared = rulingsReset(MIXED, [], NOW)!.next;
+    expect(rulingsEndLines(cleared, STICKY_EMPTY, Date.parse('2026-12-12T10:07:00Z'))).toEqual({ count: 2, lines: [] });
+    expect(rulingsEndLines(cleared, STICKY_EMPTY, NOW + 3_600_000)).toEqual({ count: 0, lines: [] });
   });
 });

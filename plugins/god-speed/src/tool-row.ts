@@ -47,25 +47,32 @@ function rulingOfCall(input: Record<string, unknown>, output: string | undefined
 }
 
 function rulingRow(p: CallProps, output: string | undefined, log: RulingsLog, sticky: GodSpeedSticky, view: CallView, width: number): CardNode {
-  const input = inputOf(p), { r, isHeld } = rulingOfCall(input, output, log);
+  const input = inputOf(p), found = rulingOfCall(input, output, log), { isHeld } = found;
+  // What the user cleared never reads as waiting again; a pin whose ruling was not logged is known by its item.
+  const item = Number(/^(?:Logged R\d+ and pinned it as|Pinned) S(\d+)/.exec(output ?? '')?.[1] ?? 0);
+  const cleared = log.reset?.rulings.find((x) => x.id === found.r.id && x.name === found.r.name);
+  const isCleared = !isHeld && (cleared !== undefined || (log.reset?.items.includes(item) ?? false));
+  const r = cleared ?? found.r;
   const question = field(input.question), key = `call:${p.tool_use_id}`;
-  const waits = question !== '' && (!isHeld || (r.state === 'live' && sticky.items.some((item) => item.id === r.sticky)));
-  const lead = r.state === 'kept' ? 'You kept' : r.state === 'flipped' ? 'You undid' : waits ? 'Needs you' : 'Decided for you';
+  const waits = !isCleared && question !== '' && (!isHeld || (r.state === 'live' && sticky.items.some((item) => item.id === r.sticky)));
+  const lead = isCleared ? 'You cleared' : r.state === 'kept' ? 'You kept' : r.state === 'flipped' ? 'You undid' : waits ? 'Needs you' : 'Decided for you';
   const tone: CardNode['props'] = r.kind === undefined ? { dimColor: true } : { color: KIND_TONE[r.kind] }, leadTone: CardNode['props'] = waits ? { color: 'warning', bold: true } : { dimColor: true };
   if (view.opened.has(key)) return column([head(tone, [text(lead, leadTone)]), row([text(INDENT), openCard(r, { columns: width, now: view.now, site: key, foldKey: key, canAnswer: isHeld, ...(waits ? { question } : {}) })])]);
   return column([head(tone, [button(key, { do: 'fold', key }, [text(`${lead} · `, leadTone), text(clip(r.name, Math.max(8, width - cells(lead) - 3)), { bold: true })])]), body([...(waits ? [block(question, width, { color: 'warning' })] : []), block(r.did, width, { dimColor: true })])]);
 }
 
 /** The rulings and pinned questions an end's result lists, by its own lines. */
-function endListed(output: string): { ids: number[]; pins: string[] } {
+function endListed(output: string): { ids: number[]; pins: { id: number; text: string }[] } {
   const lines = output.split('\n');
-  return { ids: lines.flatMap((l) => { const m = /^- R(\d+) /.exec(l); return m === null ? [] : [Number(m[1])]; }), pins: lines.flatMap((l) => { const m = /^- S\d+ · \w+: (.+)$/.exec(l); return m === null ? [] : [m[1]!]; }) };
+  return { ids: lines.flatMap((l) => { const m = /^- R(\d+) /.exec(l); return m === null ? [] : [Number(m[1])]; }), pins: lines.flatMap((l) => { const m = /^- S(\d+) · \w+: (.+)$/.exec(l); return m === null ? [] : [{ id: Number(m[1]), text: m[2]! }]; }) };
 }
 
 /** The end of god speed as a receipt: its reason, then every decision of the run: those with a waiting question, those to review, the settled. */
 function offRow(p: CallProps, output: string | undefined, log: RulingsLog, sticky: GodSpeedSticky, view: CallView, width: number): CardNode {
   const input = inputOf(p), end = END_WORDS[field(input.status)] ?? { text: 'ended', tone: 'warning' };
-  const { ids, pins } = endListed(output ?? ''), site = `call:${p.tool_use_id}`;
+  const all = endListed(output ?? ''), site = `call:${p.tool_use_id}`;
+  const ids = all.ids.filter((id) => !log.reset?.rulings.some((r) => r.id === id));
+  const pins = all.pins.filter((pin) => !log.reset?.items.includes(pin.id) || sticky.items.some((item) => item.id === pin.id)).map((pin) => pin.text);
   const listed = ids.map((id) => log.rulings.find((r) => r.id === id)).filter((r): r is Ruling => r !== undefined);
   const questions = new Map(sticky.items.flatMap((item) => { const r = rulingOfItem(log, item); return r === undefined ? [] : [[r.id, item.text] as const]; }));
   const waiting = listed.filter((r) => questions.has(r.id)), live = listed.filter((r) => r.state === 'live' && !questions.has(r.id));

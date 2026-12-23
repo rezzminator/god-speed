@@ -1,16 +1,16 @@
 // The Sticky pane as a tree of plain nodes: what waits on the person first, each such item an open card; then every
 // decision still to review as a titled row between rules, the hardest to undo on top; then the settled ones behind one
-// line. A press opens a row, keeps a decision or puts its undo in the prompt. The engine scrolls what does not fit.
+// line, then Reset. A press opens a row, keeps a decision, puts its undo in the prompt or clears the board. The engine scrolls what does not fit.
 
-import { answerButton, button, closedRow, column, keepAll, openCard, openCardRows, peekRows, row, text, wrappedRows, type CardNode } from './card';
+import { answerButton, button, closedRow, column, keepAll, openCard, openCardRows, peekRows, resetButton, row, text, wrappedRows, type CardNode } from './card';
 import { rulingIdText, rulingOfItem, rulingsByWeight, rulingsListed, RULING_WEIGHT, type Ruling, type RulingsLog } from './rulings';
 import { stickyIdText, waitingText, type GodSpeedSticky, type GodSpeedStickyItem } from './sticky';
 
 const SITE = 'pane';
 export const SETTLED_KEY = `${SITE}:settled`;
 export const paneFoldKey = (r: Ruling): string => `${SITE}:${rulingIdText(r.id)}`;
-/** `opened`: the fold keys the person opened. */
-export type PaneView = { columns: number; rows: number; now: number; opened: ReadonlySet<string> };
+/** `opened`: the fold keys the person opened; `isResetArmed`: Reset was pressed once and waits for the second press. */
+export type PaneView = { columns: number; rows: number; now: number; opened: ReadonlySet<string>; isResetArmed?: boolean };
 
 /** How much a closed row shows, by the room: what the person got and a rule between rows, what they got alone, the title alone. */
 export type PaneDensity = { peek: boolean; rules: boolean };
@@ -45,8 +45,9 @@ export function paneTree(sticky: GodSpeedSticky, log: RulingsLog, view: PaneView
   const needsRows = pinned.reduce((n, { item, r }) => n + (r === undefined ? 3 + wrappedRows(item.text, columns - 4) + (item.ruling === undefined ? 0 : wrappedRows(item.ruling, columns - 4)) : openCardRows(r, cardView(r, item.text))), 0);
   const openRows = live.filter(isOpen).reduce((n, r) => n + openCardRows(r, cardView(r)), 0);
   const cards = live.filter(isOpen).length;
-  // Beside the lists: the head and its rule, keep all, the settled line.
-  const room = view.rows - 2 - needsRows - (live.length > 1 ? 1 : 0) - (settled.length > 0 ? 1 : 0);
+  const isWritten = sticky.items.length > 0 || log.rulings.length > 0;
+  // Beside the lists: the head and its rule, keep all, the settled line, Reset.
+  const room = view.rows - 2 - (isWritten ? 1 : 0) - needsRows - (live.length > 1 ? 1 : 0) - (settled.length > 0 ? 1 : 0);
   const density = densityFor(room, live.filter((r) => !isOpen(r)).map((r) => peekRows(r, columns)), openRows, cards);
   const drawn = (r: Ruling, peek: boolean): CardNode => (isOpen(r) ? openCard(r, cardView(r)) : closedRow(r, { columns, peek, foldKey: paneFoldKey(r) }));
 
@@ -59,5 +60,6 @@ export function paneTree(sticky: GodSpeedSticky, log: RulingsLog, view: PaneView
     ...(live.length > 1 ? [...(density.rules ? [rule] : []), keepAll(SITE, live.map((r) => r.id))] : []),
     ...(settled.length === 0 ? [] : [row([button(SETTLED_KEY, { do: 'fold', key: SETTLED_KEY }, [text(`${areSettledOpen ? '▾' : '▸'} ${settled.length} settled`, { dimColor: true })])])]),
     ...(areSettledOpen ? settled.map((r) => drawn(r, false)) : []),
+    ...(isWritten ? [resetButton(SITE, view.isResetArmed === true)] : []),
   ]);
 }

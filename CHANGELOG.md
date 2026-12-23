@@ -6,6 +6,7 @@ Every release of god-speed. Versions follow [semantic versioning](https://semver
 
 ### Added
 
+- feat: `Reset` on the `Sticky` pane, pressed twice, clears every ruling and pinned question of the chat; god speed keeps its state, the numbers go on, and your next prompt tells the model once.
 - feat: `god_speed_ruling` works with god speed off too: a decision is logged and a question pinned as while on, and logging never turns god speed on. Off, the band's row also shows the decisions left to review while the pane is closed, and after a compaction the model is told what still stands even in a chat that never turned god speed on.
 
 ### Fixed

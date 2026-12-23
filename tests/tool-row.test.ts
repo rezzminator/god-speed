@@ -53,6 +53,17 @@ describe('tool row', () => {
     expect([...buttonsOf(row, (b) => b.press).keys()]).toEqual(['call:c1:R5', 'call:c1:R4', 'call:c1:R6']);
   });
 
+  it('draws nothing the user cleared as waiting, answerable or still open', () => {
+    const log: RulingsLog = { ...logOf(), reset: { rulings: [R4], items: [2, 7], untold: { rulings: [], items: [] } } };
+    const logged = call('ruling', { ...FIELDS, question: 'Which port?' }, 'Logged R4; 1 ruling (1 live).');
+    expect(linesOf(draw(logged, log))).toEqual(['● You cleared · Export only', '  ⎿  the import is not built']);
+    expect(linesOf(draw(logged, log, STICKY_EMPTY, ['call:c1']))).toEqual(['● You cleared', '     │ Export only', '│ scope · 5m ago', '│ you askedexport and import', '│ you gotthe import is not built', '│ to undobuild it too', '│ [ dismiss ]']);
+    // Pinned while its ruling could not be logged.
+    expect(linesOf(draw(call('ruling', { ...FIELDS, question: 'Which port?' }, 'Pinned S7; 1 on the sticky.'), log))).toEqual(['● You cleared · Export only', '  ⎿  the import is not built']);
+    const end = draw(call('off', { status: 'resolved', reason: 'done' }, '- R4 a\n- S7 · thread: Key missing.'), log);
+    expect(linesOf(end)).toEqual(['● God speed ended · resolved', '  ⎿  done']);
+  });
+
   it('keeps every decision left to review by one press, and opens one in its place', () => {
     const row = draw(call('off', { status: 'blocked', reason: 'needs the key' }, '- R4 a\n- R7 b'), FULL, STICKY_EMPTY, ['call:c1:R4']);
     expect(linesOf(row)).toEqual(['● God speed ended · blocked', '  ⎿  needs the key', '2 decisions taken for you', '│ Export onlyR4', '│ scope · 5m ago', '│ you askedexport and import', '│ you gotthe import is not built', '│ to undobuild it too', '│ [ keep ]  [ undo ]  [ dismiss ]', closed('Of another run', 'scope'), '[ keep all 2 ]']);

@@ -24,7 +24,7 @@ describe('pane', () => {
       '│ Second?', '│ gone', '│ [ answer ]',
       '│ OneR1', '│ scope · just now', '│ First?', '│ you askeda', '│ you gotOne done', '│ to undou', '│ [ keep ]  [ undo ]  [ answer ]',
       closed('Four', 'costly to undo'), '  Four done', RULE, closed('Six', 'scope'), '  Six done', RULE, closed('Two', 'scope'), '  Two done', RULE,
-      '[ keep all 3 ]', '▸ 1 settled',
+      '[ keep all 3 ]', '▸ 1 settled', '[ Reset ]',
     ]);
     const presses = buttonsOf(tree, (b) => b.press);
     expect([presses.get('pane:keep-all'), presses.get('pane:answer:S2'), presses.get(SETTLED_KEY)]).toEqual([{ do: 'keep', ids: [4, 6, 2] }, { do: 'answer', item: 2 }, { do: 'fold', key: SETTLED_KEY }]);
@@ -35,13 +35,21 @@ describe('pane', () => {
     expect(linesOf(paneTree(STICKY_EMPTY, logOf(ruling(2, 'Two'), ruling(5, 'Five', { state: 'kept' }), ruling(6, 'Six')), view({ opened })))).toEqual([
       '2 to review', RULE,
       '│ SixR6', '│ scope · just now', '│ you askeda', '│ you gotSix done', '│ to undou', '│ [ keep ]  [ undo ]  [ dismiss ]', RULE, closed('Two', 'scope'), '  Two done', RULE,
-      '[ keep all 2 ]', '▾ 1 settled', closed('Five', '✓ kept'),
+      '[ keep all 2 ]', '▾ 1 settled', closed('Five', '✓ kept'), '[ Reset ]',
     ]);
   });
 
   it('says when nothing waits, and offers no keep-all for a single decision', () => {
-    expect(linesOf(paneTree(STICKY_EMPTY, logOf(ruling(5, 'Five', { state: 'flipped' })), view()))).toEqual(['Nothing waits on you', RULE, '▸ 1 settled']);
-    expect(linesOf(paneTree(STICKY_EMPTY, logOf(ruling(2, 'Two')), view()))).toEqual(['1 to review', RULE, closed('Two', 'scope'), '  Two done']);
+    expect(linesOf(paneTree(STICKY_EMPTY, logOf(ruling(5, 'Five', { state: 'flipped' })), view()))).toEqual(['Nothing waits on you', RULE, '▸ 1 settled', '[ Reset ]']);
+    expect(linesOf(paneTree(STICKY_EMPTY, logOf(ruling(2, 'Two')), view()))).toEqual(['1 to review', RULE, closed('Two', 'scope'), '  Two done', '[ Reset ]']);
+  });
+
+  it('offers Reset only over something the model wrote, its label asking again once armed', () => {
+    const last = (sticky: GodSpeedSticky, log: RulingsLog, extra: Partial<PaneView> = {}) => linesOf(paneTree(sticky, log, view(extra))).at(-1);
+    expect(last(STICKY_EMPTY, logOf())).toBe(RULE);
+    expect(last(pinned, logOf())).toBe('[ Reset ]');
+    expect(last(STICKY_EMPTY, logOf(ruling(2, 'Two')), { isResetArmed: true })).toBe('[ Clear all? press again ]');
+    expect(buttonsOf(paneTree(pinned, LOG, view()), (b) => b.press).get('pane:reset')).toEqual({ do: 'reset' });
   });
 
   it.each([[12, true, true], [11, true, false], [8, true, false], [7, false, false], [1, false, false]])('three closed rows and one open card in %i rows: peek %s, rules %s', (room, peek, rules) => {
@@ -52,13 +60,13 @@ describe('pane', () => {
   it('drops the rules, then what each decision did, as rows run short', () => {
     const three = logOf(ruling(1, 'One'), ruling(2, 'Two'), ruling(3, 'Three'));
     const at = (rows: number) => linesOf(paneTree(STICKY_EMPTY, three, view({ rows })));
-    // Beside the three decisions: the head, its rule and keep all.
-    expect(at(12)).toEqual(['3 to review', RULE, closed('Three', 'scope'), '  Three done', RULE, closed('Two', 'scope'), '  Two done', RULE, closed('One', 'scope'), '  One done', RULE, '[ keep all 3 ]']);
-    expect(at(11)).toEqual(['3 to review', RULE, closed('Three', 'scope'), '  Three done', closed('Two', 'scope'), '  Two done', closed('One', 'scope'), '  One done', '[ keep all 3 ]']);
-    expect(at(8)).toEqual(['3 to review', RULE, closed('Three', 'scope'), closed('Two', 'scope'), closed('One', 'scope'), '[ keep all 3 ]']);
+    // Beside the three decisions: the head, its rule, keep all and Reset.
+    expect(at(13)).toEqual(['3 to review', RULE, closed('Three', 'scope'), '  Three done', RULE, closed('Two', 'scope'), '  Two done', RULE, closed('One', 'scope'), '  One done', RULE, '[ keep all 3 ]', '[ Reset ]']);
+    expect(at(12)).toEqual(['3 to review', RULE, closed('Three', 'scope'), '  Three done', closed('Two', 'scope'), '  Two done', closed('One', 'scope'), '  One done', '[ keep all 3 ]', '[ Reset ]']);
+    expect(at(9)).toEqual(['3 to review', RULE, closed('Three', 'scope'), closed('Two', 'scope'), closed('One', 'scope'), '[ keep all 3 ]', '[ Reset ]']);
     // A pinned question the log does not hold takes its two lines, its answer button and its border.
     const loose: GodSpeedSticky = { next: 2, items: [{ id: 1, kind: 'question', text: 'Which?', ruling: 'gone', at: 1 }] };
     const rules = (rows: number) => linesOf(paneTree(loose, three, view({ rows }))).filter((line) => line === RULE).length;
-    expect([rules(17), rules(16)]).toEqual([4, 1]);
+    expect([rules(18), rules(17)]).toEqual([4, 1]);
   });
 });

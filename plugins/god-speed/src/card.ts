@@ -8,8 +8,8 @@ import { OWN_OUTCOME, rulingIdText, undoText, type Ruling, type RulingKind, type
 import { stickyIdText } from './sticky';
 import { agoText } from './switch';
 
-/** What a press does: folds a row, logs the person's `kept` on rulings, or puts in the prompt a ruling's undo words or the start of an answer to a pinned `item`. */
-export type Press = { do: 'fold'; key: string } | { do: 'keep'; ids: number[] } | { do: 'undo'; id: number } | { do: 'answer'; item: number };
+/** What a press does: arms or confirms Reset, folds a row, logs the person's `kept` on rulings, or puts in the prompt a ruling's undo words or the start of an answer to a pinned `item`. */
+export type Press = { do: 'reset' } | { do: 'fold'; key: string } | { do: 'keep'; ids: number[] } | { do: 'undo'; id: number } | { do: 'answer'; item: number };
 export type CardNode = { type: 'Box' | 'Text' | 'Button'; props: Record<string, string | number | boolean>; press?: Press; children?: (CardNode | string)[] };
 
 /** Each kind's own colour, from the theme names the band accepts; loss and outward the strongest. */
@@ -161,6 +161,11 @@ export function openCardRows(r: Ruling, view: CardView): number {
   const inner = Math.max(8, view.columns - FRAME_CELLS);
   return 2 + 2 + (view.question === undefined ? 0 : wrappedRows(view.question, inner))
     + fieldsOf(r).reduce((n, f) => n + wrappedRows(f.value, inner - LABEL_CELLS), 0) + (buttonsOf(r, view).length > 0 ? 1 : 0);
+}
+
+/** The button that clears the board: pressed once it asks again, and only the second press clears. */
+export function resetButton(site: string, isArmed: boolean): CardNode {
+  return row([labelled(`${site}:reset`, isArmed ? 'Clear all? press again' : 'Reset', { do: 'reset' })]);
 }
 
 /** The button that answers `keep` for several decisions at once. */

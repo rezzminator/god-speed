@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STICKY_EMPTY, stickyAdd, stickyHeading, stickyLines, stickyRead, stickyRemove, waitingText, type GodSpeedSticky } from '../plugins/god-speed/src/sticky';
+import { STICKY_EMPTY, stickyAdd, stickyHeading, stickyLines, stickyRead, stickyRemove, waitingText, type GodSpeedSticky, stickyCleared } from '../plugins/god-speed/src/sticky';
 
 const T = 5_000;
 const Q = { id: 1, kind: 'question', text: 'Keep the old route?', ruling: 'kept it behind a flag', at: T } as const;
@@ -62,5 +62,16 @@ describe('sticky', () => {
     expect(stickyHeading(TH)).toBe('S3 · thread');
     expect(stickyLines(TWO)).toEqual(['Still on the sticky, waiting on the user; take each off with god_speed_answer once the user answers it:\n- S1 · question: Keep the old route? (meanwhile: kept it behind a flag)\n- S3 · thread: The signing key is missing.']);
     expect(stickyLines(STICKY_EMPTY)).toEqual([]);
+  });
+
+  it('tells an id the user cleared from one never pinned, and clears only the items named', () => {
+    const s = { next: 4, items: [{ id: 3, kind: 'question' as const, text: 'Q?', at: 1 }] };
+    const answer = (id: number) => stickyRemove(s, { id, outcome: 'o', cleared: [1, 3, 9] });
+    expect(answer(1)).toEqual({ deny: 'S1 was cleared by the user with Reset, so there is nothing to take off: it was withdrawn without an answer and the choice you made meanwhile stands.' });
+    expect(answer(2)).toEqual({ deny: 'S2 is not on the sticky; open: S3.' });
+    expect(answer(9)).toEqual({ deny: 'S9 is not on the sticky; open: S3.' });
+    expect('next' in answer(3)).toBe(true);
+    expect(stickyCleared(s, [3])).toEqual({ next: 4, items: [] });
+    expect(stickyCleared(s, [1])).toBe(s);
   });
 });

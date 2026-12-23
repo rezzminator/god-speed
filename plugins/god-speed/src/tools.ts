@@ -139,6 +139,13 @@ export const TOOL_TEXT = {
   answerVerdict: (id: string, verdict: (typeof VERDICTS)[number]): string => `${id} ${verdict === 'kept' ? 'kept' : 'flipped by the user'}.`,
   /** What the model is told of the items the user answered by a press or an undo line: they are off, so it calls nothing for them. */
   pressed: (items: readonly string[], verdict: (typeof VERDICTS)[number]): string => `The user ${verdict === 'kept' ? 'kept' : 'reversed'} your ruling on ${items.join(', ')} themselves: logged and off the sticky, so call no ${ANSWER_TOOL} for ${items.length === 1 ? 'it' : 'them'}.`,
+  answerCleared: (item: string): string => `${item} was cleared by the user with Reset, so there is nothing to take off: it was withdrawn without an answer and the choice you made meanwhile stands.`,
+  /** What the next prompt tells the model of the user's Reset, by the ids that went. */
+  reset: (rulings: readonly string[], items: readonly string[]): string => {
+    const went = (ids: readonly string[], noun: string): string[] => (ids.length === 0 ? [] : [`${ids.length} ${noun}${ids.length === 1 ? '' : 's'} (${ids.join(', ')})`]);
+    const stands = items.length === 0 ? '' : ' A cleared question was withdrawn without an answer, so the choice you made meanwhile stands.';
+    return `The user pressed Reset and cleared the board: ${[...went(rulings, 'ruling'), ...went(items, 'pinned question')].join(' and ')} went. Do not log them again or list them in your report.${stands} Log only new decisions from here.`;
+  },
   answerUnlogged: ' The verdict could not be logged; name it in your report.',
   answerFailed: 'god-speed: taking the item off failed; the sticky is unchanged.',
   stickyEmpty: 'the sticky is empty',
