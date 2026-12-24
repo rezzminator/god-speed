@@ -1,12 +1,12 @@
 {
   "name": "god-speed",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "A per-chat god speed switch for Claude Code that only you turn on: type \"god speed\", run /god-speed on or click the band, and the model decides every fork alone until you, or it, turn it off; a band above the prompt shows while it is on.",
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "scripts": {
     "test": "vitest run --dir tests && npm run test:hooks",
@@ -18,9 +18,9 @@
     "check:structure": "node scripts/check-structure.mjs"
   },
   "devDependencies": {
-    "@types/node": "22.20.5",
-    "typescript": "5.9.3",
-    "vitest": "4.1.11"
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   },
   "keywords": [
     "claude-code",

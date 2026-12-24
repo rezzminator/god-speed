@@ -1,6 +1,6 @@
 {
   "name": "god-speed",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "A per-chat god speed switch that only you turn on: type \"god speed\", run /god-speed on or click the band, and the model decides every fork alone until you, or the model, turn it off; a band above the prompt shows while it is on.",
   "license": "MIT",
   "author": {
@@ -30,7 +30,7 @@
     "band": {
       "type": "string",
       "title": "band: when the row above the prompt shows",
-      "description": "on: while god speed is on, and while off only for the model's outcome or a question waiting unseen; always: in both states (on in its colour, off one dim row); never: no row.",
+      "description": "on: while god speed is on, and while off only for the model's outcome, or a question or decision waiting with the pane closed; always: in both states (on in its colour, off one dim row); never: no row.",
       "default": "on"
     },
     "color": {

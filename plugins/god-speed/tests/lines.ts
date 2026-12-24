@@ -3,10 +3,28 @@
 
 type Node = { type?: string; props?: Record<string, unknown>; children?: unknown[] };
 
+/** Claude Code's check of a Button's children as 2.1.336 makes it (strings and Text at any depth), in its words. The kit of 2.1.354 takes a Box too, so the suites refuse it here. */
+export function refuseStray(node: unknown): void {
+  const { type, props = {}, children = [] } = node as Node;
+  if (type !== 'Button') return;
+  const stray = (each: unknown[]): string | undefined => {
+    for (const child of each) {
+      if (typeof child === 'string') continue;
+      const inner = child as Node;
+      const found = inner.type === 'Text' ? stray(inner.children ?? []) : inner.type;
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+  const found = stray(children);
+  if (found !== undefined) throw new Error(`JSX element <Button key="${String(props.key)}"> holds strings and Text, not <${found}>`);
+}
+
 export function linesOf(node: unknown): string[] {
   if (typeof node === 'string') return [node];
   if (typeof node !== 'object' || node === null) return [];
   const { type, props = {}, children = [] } = node as Node;
+  refuseStray(node);
   if (type === 'Text') return [children.map((c) => linesOf(c).join('')).join('')];
   if (type === 'Button' && children.length === 0) return [`[ ${String(props.label)} ]`];
   const drawn = children.map(linesOf), isRow = (type === 'Box' || type === 'Button') && props.flexDirection !== 'column';

@@ -1,4 +1,4 @@
-// The rulings log: every fork the model settled alone under god speed, and the user's later verdict on each, one JSON
+// The rulings log: every fork the model settled for the user, god speed on or off, and the user's later verdict on each, one JSON
 // line an entry in an append-only file per session beside the state file. Every rule is here; the adapter reads the
 // file and appends each line this module words; `pane` draws the log in the Sticky pane.
 
@@ -14,8 +14,12 @@ export type RulingReversal = (typeof REVERSALS)[number];
  * entry (written when a ruling was one sentence) has no `kind`, `asked` or `undo`: its sentence is `did`, its reversal `step`.
  */
 export type Ruling = { id: number; at: string; name: string; kind?: RulingKind; asked?: string; did: string; undo?: string; reversal: RulingReversal; sticky?: number; state: RulingState; outcome?: string };
-/** The log read from its file: rulings oldest first, the id the next one takes, the lines that did not parse. */
-export type RulingsLog = { rulings: Ruling[]; next: number; skipped: number };
+/** Ruling ids and pinned-question ids, as a `reset` or `told` line names them. */
+export type Cleared = { rulings: number[]; items: number[] };
+/** What the user's presses on Reset took off the board, and what of it no prompt has told the model yet. */
+export type Reset = { rulings: Ruling[]; items: number[]; untold: Cleared };
+/** The log read from its file: rulings oldest first, the id the next one takes, the lines that did not parse, `reset` once the user cleared the board. */
+export type RulingsLog = { rulings: Ruling[]; next: number; skipped: number; reset?: Reset };
 
 export const RULINGS_EMPTY: RulingsLog = { rulings: [], next: 1, skipped: 0 };
 const RULINGS_NAME = 'rulings.jsonl';
@@ -32,11 +36,13 @@ const isText = (v: unknown): v is string => typeof v === 'string';
 const isId = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1;
 const isKind = (v: unknown): v is RulingKind => (KINDS as readonly unknown[]).includes(v);
 const isReversal = (v: unknown): v is RulingReversal => (REVERSALS as readonly unknown[]).includes(v);
+const isIds = (v: unknown): v is number[] => Array.isArray(v) && v.every(isId);
 const nameOf = (name: unknown, did: string): string => (isText(name) ? name : did.trim().split(/\s+/).slice(0, NAME_WORDS).join(' '));
 
 /** The file's text as the log: a line that is not an entry, or answers no ruling, is skipped and counted, never fatal. */
 export function rulingsParse(text: string): RulingsLog {
-  const rulings: Ruling[] = [];
+  let rulings: Ruling[] = [];
+  let reset: Reset | undefined;
   let skipped = 0;
   for (const line of text.split('\n')) {
     if (line.trim() === '') continue;
@@ -50,10 +56,20 @@ export function rulingsParse(text: string): RulingsLog {
     // The shape decides, never `kind` alone: a new entry carries all five fields, a legacy one `text`, an answer `verdict`.
     const fresh = isKind(e.kind) && isText(e.asked) && isText(e.did) && isText(e.undo) && isReversal(e.reversal);
     const legacy = e.kind === 'ruling' && isText(e.text);
-    if ((fresh || legacy) && isId(e.id) && isText(e.at) && (e.sticky === undefined || isId(e.sticky)) && !rulings.some((r) => r.id === e.id)) {
+    if ((fresh || legacy) && isId(e.id) && isText(e.at) && (e.sticky === undefined || isId(e.sticky)) && ![...rulings, ...(reset?.rulings ?? [])].some((r) => r.id === e.id)) {
       rulings.push(fresh
         ? { id: e.id, at: e.at, name: nameOf(e.name, e.did as string), kind: e.kind as RulingKind, asked: e.asked as string, did: e.did as string, undo: e.undo as string, reversal: e.reversal as RulingReversal, ...sticky, state: 'live' }
         : { id: e.id, at: e.at, name: nameOf(e.name, e.text as string), did: e.text as string, reversal: 'step', ...sticky, state: 'live' });
+      continue;
+    }
+    if ((e.kind === 'reset' || e.kind === 'told') && isText(e.at) && isIds(e.rulings) && isIds(e.items)) {
+      const ids = e.rulings, items = e.items;
+      reset ??= { rulings: [], items: [], untold: { rulings: [], items: [] } };
+      if (e.kind === 'reset') {
+        const gone = rulings.filter((r) => ids.includes(r.id));
+        rulings = rulings.filter((r) => !ids.includes(r.id));
+        reset = { rulings: [...reset.rulings, ...gone], items: [...reset.items, ...items], untold: { rulings: [...reset.untold.rulings, ...gone.map((r) => r.id)], items: [...reset.untold.items, ...items] } };
+      } else reset.untold = { rulings: reset.untold.rulings.filter((id) => !ids.includes(id)), items: reset.untold.items.filter((id) => !items.includes(id)) };
       continue;
     }
     const target = e.kind === 'answer' && isText(e.at) && (VERDICTS as readonly unknown[]).includes(e.verdict) && isText(e.outcome) ? rulings.find((r) => r.id === e.ruling) : undefined;
@@ -61,12 +77,43 @@ export function rulingsParse(text: string): RulingsLog {
     target.state = e.verdict as RulingVerdict;
     target.outcome = e.outcome as string;
   }
-  return { rulings, next: rulings.reduce((n, r) => Math.max(n, r.id + 1), 1), skipped };
+  const next = [...rulings, ...(reset?.rulings ?? [])].reduce((n, r) => Math.max(n, r.id + 1), 1);
+  return { rulings, next, skipped, ...(reset === undefined ? {} : { reset }) };
 }
 
 /** The file after one more line; a torn last line is closed first, so it stays one skipped line and nothing merges into it. */
 export function rulingsFileText(before: string, line: string): string {
   return before === '' || before.endsWith('\n') ? before + line : `${before}\n${line}`;
+}
+
+/**
+ * The user's press on Reset: one line taking every ruling and the pinned questions `items` off the board, the file still
+ * only appended to; null when there is nothing to clear. The numbers go on: a cleared id is never taken again.
+ */
+export function rulingsReset(log: RulingsLog, items: readonly number[], now: number): { line: string; next: RulingsLog; cleared: Cleared } | null {
+  if (log.rulings.length === 0 && items.length === 0) return null;
+  const cleared: Cleared = { rulings: log.rulings.map((r) => r.id).sort((a, b) => a - b), items: [...items] };
+  const line = JSON.stringify({ at: new Date(now).toISOString(), kind: 'reset', ...cleared }) + '\n';
+  const before = log.reset ?? { rulings: [], items: [], untold: { rulings: [], items: [] } };
+  const reset: Reset = { rulings: [...before.rulings, ...log.rulings], items: [...before.items, ...items], untold: { rulings: [...before.untold.rulings, ...log.rulings.map((r) => r.id)], items: [...before.untold.items, ...items] } };
+  return { line, next: { ...log, rulings: [], reset }, cleared };
+}
+
+/** The note a prompt owes the model for the resets not yet told, less what `onItsWay` in a queued prompt carries; null for none. */
+export function resetNote(log: RulingsLog, onItsWay?: Cleared): { note: string; told: Cleared } | null {
+  if (log.reset === undefined) return null;
+  const { untold } = log.reset;
+  const rulings = untold.rulings.filter((id) => !onItsWay?.rulings.includes(id)), items = untold.items.filter((id) => !onItsWay?.items.includes(id));
+  if (rulings.length === 0 && items.length === 0) return null;
+  return { note: TOOL_TEXT.reset(rulings.map(rulingIdText), items.map(stickyIdText)), told: { rulings, items } };
+}
+
+/** The line saying the model was told of `told`, so no later prompt says it again, a reload between included. */
+export function rulingsTold(log: RulingsLog, told: Cleared, now: number): { line: string; next: RulingsLog } {
+  const line = JSON.stringify({ at: new Date(now).toISOString(), kind: 'told', ...told }) + '\n';
+  if (log.reset === undefined) return { line, next: log };
+  const untold = { rulings: log.reset.untold.rulings.filter((id) => !told.rulings.includes(id)), items: log.reset.untold.items.filter((id) => !told.items.includes(id)) };
+  return { line, next: { ...log, reset: { ...log.reset, untold } } };
 }
 
 export function rulingIdText(id: number): string {
@@ -93,10 +140,9 @@ export function rulingLogged(log: RulingsLog, entry: { name: string; kind: Rulin
 
 export type RulingFields = { name: string; kind: RulingKind; asked: string; did: string; undo: string; reversal: RulingReversal; question: string };
 
-/** A `god_speed_ruling` call, trimmed, its question '' when absent; a sub-agent, an off switch and a bad field are refused. */
-export function rulingCheck(call: { agentId?: string; isOn: boolean; kind: unknown; name: unknown; asked: unknown; did: unknown; undo: unknown; reversal: unknown; question?: unknown }): { deny: string } | RulingFields {
+/** A `god_speed_ruling` call, trimmed, its question '' when absent; a sub-agent and a bad field are refused. */
+export function rulingCheck(call: { agentId?: string; kind: unknown; name: unknown; asked: unknown; did: unknown; undo: unknown; reversal: unknown; question?: unknown }): { deny: string } | RulingFields {
   if (call.agentId !== undefined) return { deny: TOOL_TEXT.rulingSubAgent };
-  if (!call.isOn) return { deny: TOOL_TEXT.rulingOff };
   const kind = field(call.kind), name = field(call.name), asked = field(call.asked), did = field(call.did), undo = field(call.undo), reversal = field(call.reversal), question = field(call.question);
   if (!isKind(kind)) return { deny: TOOL_TEXT.rulingNoKind };
   if (name === '') return { deny: TOOL_TEXT.rulingNoName };
@@ -221,7 +267,8 @@ export function rulingLines(log: RulingsLog, sticky: GodSpeedSticky): string[] {
 /**
  * What `god_speed_off` lists at the end of the work: each ruling logged since god speed went on (`since`), then each
  * item still pinned whose ruling is not among them, one line each. `count` is the rulings of the run: those logged, plus
- * each item pinned with a ruling in the run whose log line failed, so a ruling the log lost never reads as none decided.
+ * each item pinned with a ruling in the run whose log line failed, so a ruling the log lost never reads as none decided,
+ * plus those of the run the user cleared, which are counted and never listed.
  */
 export function rulingsEndLines(log: RulingsLog, sticky: GodSpeedSticky, since: number | null): { count: number; lines: string[] } {
   const run = rulingsByWeight(log.rulings.filter((r) => since === null || Date.parse(r.at) >= since));
@@ -237,5 +284,6 @@ export function rulingsEndLines(log: RulingsLog, sticky: GodSpeedSticky, since: 
     if (!shown.has(item.id)) lines.push(TOOL_TEXT.offPinned(stickyHeading(item), item.text, rulingMeanwhile(log, item)));
     if (item.ruling !== undefined && !logged.has(item.id) && (since === null || item.at >= since)) unlogged += 1;
   }
-  return { count: run.length + unlogged, lines };
+  const cleared = (log.reset?.rulings ?? []).filter((r) => since === null || Date.parse(r.at) >= since).length;
+  return { count: run.length + unlogged + cleared, lines };
 }

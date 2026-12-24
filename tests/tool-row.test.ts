@@ -14,7 +14,7 @@ const logOf = (...rulings: Ruling[]): RulingsLog => ({ rulings, next: 9, skipped
 const PIN: GodSpeedSticky = { next: 3, items: [{ id: 2, kind: 'question', text: 'Which port?', ruling: 'x', at: 1 }] };
 const call = (name: string, input: unknown, output?: unknown, extra: Partial<CallProps> = {}): CallProps => ({ tool_use_id: 'c1', tool: `mcp__god-speed__god_speed_${name}`, input, output, isErrored: false, ...extra });
 const draw = (p: CallProps, log: RulingsLog = RULINGS_EMPTY, sticky: GodSpeedSticky = STICKY_EMPTY, opened: string[] = []) => callRow(p, log, sticky, { columns: 60, now: NOW, opened: new Set(opened) });
-const closed = (name: string, mark: string) => `▌ ${name}${' '.repeat(53 - 2 - name.length - mark.length)}${mark}`;
+const closed = (name: string, mark: string) => `▌ ${name}${' '.repeat(54 - 2 - name.length - mark.length)}${mark}`;
 
 describe('tool row', () => {
   it.each([
@@ -51,6 +51,17 @@ describe('tool row', () => {
     const row = draw(call('off', { status: 'resolved', reason: '214 tests pass' }, END), FULL, PIN);
     expect(linesOf(row)).toEqual(['● God speed ended · resolved', '  ⎿  214 tests pass', '4 decisions taken for you · 1 needs you · 1 to review', closed('Port 8080', 'needs you'), closed('Export only', 'scope'), closed('Old route gone', '↺ undone'), '1 more in the full view (ctrl+o)', 'still open: Key missing.']);
     expect([...buttonsOf(row, (b) => b.press).keys()]).toEqual(['call:c1:R5', 'call:c1:R4', 'call:c1:R6']);
+  });
+
+  it('draws nothing the user cleared as waiting, answerable or still open', () => {
+    const log: RulingsLog = { ...logOf(), reset: { rulings: [R4], items: [2, 7], untold: { rulings: [], items: [] } } };
+    const logged = call('ruling', { ...FIELDS, question: 'Which port?' }, 'Logged R4; 1 ruling (1 live).');
+    expect(linesOf(draw(logged, log))).toEqual(['● You cleared · Export only', '  ⎿  the import is not built']);
+    expect(linesOf(draw(logged, log, STICKY_EMPTY, ['call:c1']))).toEqual(['● You cleared', '     │ Export only', '│ scope · 5m ago', '│ you askedexport and import', '│ you gotthe import is not built', '│ to undobuild it too', '│ [ dismiss ]']);
+    // Pinned while its ruling could not be logged.
+    expect(linesOf(draw(call('ruling', { ...FIELDS, question: 'Which port?' }, 'Pinned S7; 1 on the sticky.'), log))).toEqual(['● You cleared · Export only', '  ⎿  the import is not built']);
+    const end = draw(call('off', { status: 'resolved', reason: 'done' }, '- R4 a\n- S7 · thread: Key missing.'), log);
+    expect(linesOf(end)).toEqual(['● God speed ended · resolved', '  ⎿  done']);
   });
 
   it('keeps every decision left to review by one press, and opens one in its place', () => {

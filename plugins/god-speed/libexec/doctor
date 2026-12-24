@@ -35,6 +35,7 @@ queue-unread|WARN|the queued prompt counted as delivered; check /god-speed statu
 rulings-append-failed|WARN|make the rulings folder writable; the decision is in the report only
 rulings-lines-skipped|WARN|repair or delete the lines of the named file that are not JSON
 rulings-read-failed|WARN|make the rulings file readable; the end listed no decision
+reset-note-failed|WARN|make the rulings file readable and writable; the model may miss or repeat the note of your Reset
 session-start-failed|FAIL|reload the plugin (/reload-plugins) or restart the session
 skill-listing-failed|WARN|the standalone skill stays in the model list; read the named cause
 state-file-failed|WARN|make the stateFile folder writable, or set stateFile empty

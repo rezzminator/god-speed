@@ -2,6 +2,21 @@
 
 Every release of god-speed. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `god-speed--v<version>`, with a GitHub release carrying the section below.
 
+## [1.3.0] — 2026-12-24
+
+### Added
+
+- feat: `Reset` on the `Sticky` pane, pressed twice, clears every ruling and pinned question of the chat; god speed keeps its state, the numbers go on, and your next prompt tells the model once.
+- feat: `god_speed_ruling` works with god speed off too: a decision is logged and a question pinned as while on, and logging never turns god speed on. Off, the band's row also shows the decisions left to review while the pane is closed, and after a compaction the model is told what still stands even in a chat that never turned god speed on.
+
+### Fixed
+
+- fix: the `Sticky` pane draws its folded decisions with their preview line again instead of showing none: no button holds a layout box, and a part that cannot be drawn is left out and logged instead of blanking the pane.
+
+### Changed
+
+- Development: the tests carry no time limit and judge no elapsed time, so a slow machine no longer fails them; `vitest` 5.1.2, TypeScript 7.1.2, and Node 22.12 or newer to run them.
+
 ## [1.2.0] — 2026-12-22
 
 - change: `god_speed_ruling` takes `kind` (`scope`, `outward`, `loss`, `spend`, `unchecked`, `behaviour`, `foundation`), `name`, `asked`, `did`, `undo` and `reversal` (`step`, `rework`, `never`) in place of `text`, plus the optional `question`; only a decision that changes what the user gets is logged, and the description gives the test. Migrate: a caller of the old `text` sets `did` and the new fields; a log line written with `text` still reads, as a dim `note` that reverses in `step`. The tool definitions together stay under 3,700 characters.

@@ -1,7 +1,7 @@
 import type { GodSpeed } from './switch';
 
 // The state file other status lines read: one JSON line per session, rewritten on every change and never read back,
-// so no file can turn god speed on. Its path follows auto-effort's `stateFile`: `~/` is the home directory, and the
+// so no file can turn god speed on. Its path follows thinking-harder's `stateFile`: `~/` is the home directory, and the
 // session id goes before the extension (state.json -> state.<session>.json).
 
 export function stateFilePath(base: string, sessionId: string, home: string | undefined): string {

@@ -49,8 +49,8 @@ describe('switch', () => {
   it.each([
     ['on and told', ON, { ...ON, hasLaw: null, restate: true }],
     ['off and told off', { ...ON, isOn: false, told: 'off' }, { ...ON, isOn: false, told: 'off', hasLaw: null, restate: true }],
-    ['never told', OFF, { ...OFF, hasLaw: null, restate: false }],
-  ] as const)('a compaction %s: the law unknown, restated only once told', (_name, s, after) => {
+    ['never told', OFF, { ...OFF, hasLaw: null, restate: true }],
+  ] as const)('a compaction %s: the law unknown, a restate owed', (_name, s, after) => {
     expect(switchCompacted(s as GodSpeed)).toEqual(after);
   });
 

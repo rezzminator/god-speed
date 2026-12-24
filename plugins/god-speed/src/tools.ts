@@ -61,7 +61,7 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: RULING_TOOL,
-    description: 'Logs a decision you took for the user that changes what they get. Kinds: scope (more, less or other than asked), outward (leaves this machine or others see it: merge, deploy, release, pull request, message), loss (deleted or overwritten for good), spend (money, paid runs or agents the ask did not need), unchecked (a check skipped, a claim unverified), behaviour (what the product\'s users see or feel), foundation (a contract, schema or design other work builds on). All else is craft, never logged: a name, format, flag, hidden default, file location, test setup, git mechanics. Test: shown the finished work, would the user ask "who told you to do that?" Plain words for a reader who saw none of the work: no ids, file or function names. Example: {"kind": "behaviour", "name": "All reminders earlier", "asked": "fix the late reminders", "did": "all 240 reminders now fire 1 hour earlier, not only the late ones", "undo": "shift only the late ones", "reversal": "step"}.',
+    description: 'Logs a decision you took for the user that changes what they get, god speed on or off. Kinds: scope (more, less or other than asked), outward (leaves this machine or others see it: merge, deploy, release, pull request, message), loss (deleted or overwritten for good), spend (money, paid runs or agents the ask did not need), unchecked (a check skipped, a claim unverified), behaviour (what the product\'s users see or feel), foundation (a contract, schema or design other work builds on). All else is craft, never logged: a name, format, flag, hidden default, file location, test setup, git mechanics. Test: shown the finished work, would the user ask "who told you to do that?" Plain words for a reader who saw none of the work: no ids, file or function names. Example: {"kind": "behaviour", "name": "All reminders earlier", "asked": "fix the late reminders", "did": "all 240 reminders now fire 1 hour earlier, not only the late ones", "undo": "shift only the late ones", "reversal": "step"}.',
     isDeferred: false,
     inputSchema: {
       type: 'object',
@@ -72,7 +72,7 @@ export const TOOLS: ToolDefinition[] = [
         did: { type: 'string', maxLength: DID_AIM, description: 'What they get instead, outcome first with its count or name, then the reason in a clause.' },
         undo: { type: 'string', maxLength: UNDO_AIM, description: 'The words the user says to you to reverse it, as they would say them; when nothing reverses it, what is gone.' },
         reversal: { type: 'string', enum: [...REVERSALS], description: 'step: one step, nothing lost; rework: hours of work or money; never: cannot be reversed.' },
-        question: { type: 'string', maxLength: QUESTION_MAX, description: 'Pins the ruling for the user\'s answer when the user reserved this call or a rework or never ruling was taken without their word. Example: "Build the import too?"' },
+        question: { type: 'string', maxLength: QUESTION_MAX, description: 'Pins the ruling for the user\'s answer when the user reserved this call or a rework or never ruling was taken without their word. God speed off: only what can wait; ask a blocking point with AskUserQuestion. Example: "Build the import too?"' },
       },
       required: ['kind', 'name', 'asked', 'did', 'undo', 'reversal'],
       additionalProperties: false,
@@ -118,7 +118,6 @@ export const TOOL_TEXT = {
   noAnswer: 'god-speed: no answer',
 
   rulingSubAgent: 'Only the main chat logs rulings; return the ruling to your parent instead.',
-  rulingOff: 'God speed is off: put the decision in your reply, or ask the user.',
   rulingNoName: `${RULING_TOOL} needs name: the ruling's title, 2 to 4 words.`,
   rulingNoKind: `${RULING_TOOL} needs kind: ${KINDS.slice(0, -1).join(', ')} or ${KINDS[KINDS.length - 1]}. A decision that fits none is craft: do not log it.`,
   rulingNoAsked: `${RULING_TOOL} needs asked: what the user asked for or would assume, in their words.`,
@@ -140,6 +139,13 @@ export const TOOL_TEXT = {
   answerVerdict: (id: string, verdict: (typeof VERDICTS)[number]): string => `${id} ${verdict === 'kept' ? 'kept' : 'flipped by the user'}.`,
   /** What the model is told of the items the user answered by a press or an undo line: they are off, so it calls nothing for them. */
   pressed: (items: readonly string[], verdict: (typeof VERDICTS)[number]): string => `The user ${verdict === 'kept' ? 'kept' : 'reversed'} your ruling on ${items.join(', ')} themselves: logged and off the sticky, so call no ${ANSWER_TOOL} for ${items.length === 1 ? 'it' : 'them'}.`,
+  answerCleared: (item: string): string => `${item} was cleared by the user with Reset, so there is nothing to take off: it was withdrawn without an answer and the choice you made meanwhile stands.`,
+  /** What the next prompt tells the model of the user's Reset, by the ids that went. */
+  reset: (rulings: readonly string[], items: readonly string[]): string => {
+    const went = (ids: readonly string[], noun: string): string[] => (ids.length === 0 ? [] : [`${ids.length} ${noun}${ids.length === 1 ? '' : 's'} (${ids.join(', ')})`]);
+    const stands = items.length === 0 ? '' : ' A cleared question was withdrawn without an answer, so the choice you made meanwhile stands.';
+    return `The user pressed Reset and cleared the board: ${[...went(rulings, 'ruling'), ...went(items, 'pinned question')].join(' and ')} went. Do not log them again or list them in your report.${stands} Log only new decisions from here.`;
+  },
   answerUnlogged: ' The verdict could not be logged; name it in your report.',
   answerFailed: 'god-speed: taking the item off failed; the sticky is unchanged.',
   stickyEmpty: 'the sticky is empty',

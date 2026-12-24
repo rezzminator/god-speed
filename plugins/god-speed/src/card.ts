@@ -8,8 +8,8 @@ import { OWN_OUTCOME, rulingIdText, undoText, type Ruling, type RulingKind, type
 import { stickyIdText } from './sticky';
 import { agoText } from './switch';
 
-/** What a press does: folds a row, logs the person's `kept` on rulings, or puts in the prompt a ruling's undo words or the start of an answer to a pinned `item`. */
-export type Press = { do: 'fold'; key: string } | { do: 'keep'; ids: number[] } | { do: 'undo'; id: number } | { do: 'answer'; item: number };
+/** What a press does: arms or confirms Reset, folds a row, logs the person's `kept` on rulings, or puts in the prompt a ruling's undo words or the start of an answer to a pinned `item`. */
+export type Press = { do: 'reset' } | { do: 'fold'; key: string } | { do: 'keep'; ids: number[] } | { do: 'undo'; id: number } | { do: 'answer'; item: number };
 export type CardNode = { type: 'Box' | 'Text' | 'Button'; props: Record<string, string | number | boolean>; press?: Press; children?: (CardNode | string)[] };
 
 /** Each kind's own colour, from the theme names the band accepts; loss and outward the strongest. */
@@ -20,15 +20,23 @@ const STATE_MARK = { kept: '✓ kept', flipped: '↺ undone' } as const;
 const LABEL_CELLS = 11;
 /** A card's border and padding, both sides. */
 const FRAME_CELLS = 4;
-/** The cell a button around a block keeps at its left for the pointer's bar. */
-const BUTTON_CELLS = 1;
 const BAR = '▌ ';
 
 export const text = (value: string, props: CardNode['props'] = {}): CardNode => ({ type: 'Text', props, children: [value] });
 export const box = (props: CardNode['props'], children: CardNode[]): CardNode => ({ type: 'Box', props, children });
 export const column = (children: CardNode[], props: CardNode['props'] = {}): CardNode => box({ flexDirection: 'column', ...props }, children);
 export const row = (children: CardNode[], props: CardNode['props'] = {}): CardNode => box({ flexDirection: 'row', ...props }, children);
+/** A run of texts drawn as one Text: what a Button can hold, never a Box. */
+const run = (children: CardNode[]): CardNode => ({ type: 'Text', props: {}, children });
 export const button = (key: string, press: Press, children: CardNode[]): CardNode => ({ type: 'Button', props: { key, plain: true }, press, children });
+/** `node` made of a surface's elements by `make`; a child that cannot be made is handed to `failed` and left out, so the rest still draws. */
+export function elements(node: CardNode | string, make: (node: CardNode, children: unknown[]) => unknown, failed: (error: unknown) => void): unknown {
+  if (typeof node === 'string') return node;
+  return make(node, (node.children ?? []).flatMap((child) => {
+    try { return [elements(child, make, failed)]; }
+    catch (error) { failed(error); return []; }
+  }));
+}
 /** `value` folded in a block `width` wide. */
 export const block = (value: string, width: number, props: CardNode['props'] = {}): CardNode => box({ width, flexShrink: 0 }, [text(value, { wrap: 'wrap', ...props })]);
 const labelled = (key: string, label: string, press: Press, primary = false): CardNode => ({ type: 'Button', props: { key, label, ...(primary ? { variant: 'primary' } : {}) }, press });
@@ -72,21 +80,22 @@ function markOf(r: Ruling, isWaiting = false): { text: string; props: CardNode['
 
 /** The rows a closed row's peek takes: what the person got, whole. */
 export function peekRows(r: Ruling, columns: number): number {
-  return wrappedRows(r.did, Math.max(8, columns - BUTTON_CELLS) - cells(BAR));
+  return wrappedRows(r.did, Math.max(8, columns) - cells(BAR));
 }
 
 /** A closed row, `columns` wide: bar and title, its mark flush right; with `peek`, what the person got under it, whole. */
 export function closedRow(r: Ruling, view: { columns: number; peek: boolean; foldKey: string; isWaiting?: boolean }): CardNode {
-  const width = Math.max(8, view.columns - BUTTON_CELLS), mark = markOf(r, view.isWaiting), isLive = r.state === 'live';
+  const width = Math.max(8, view.columns), mark = markOf(r, view.isWaiting), isLive = r.state === 'live';
   const markText = cells(mark.text) + 2 + cells(BAR) + 8 > width ? '' : mark.text;
   const name = clip(r.name, width - cells(BAR) - (markText === '' ? 0 : cells(markText) + 2));
   const gap = ' '.repeat(Math.max(0, width - cells(BAR) - cells(name) - cells(markText)));
-  const title = row([
+  const title = run([
     text(BAR, isLive ? toneOf(r) : { dimColor: true }),
     text(name, isLive ? { bold: true } : { dimColor: true, ...(r.state === 'flipped' ? { strikethrough: true } : {}) }),
     ...(markText === '' ? [] : [text(gap), text(markText, mark.props)]),
   ]);
-  return button(view.foldKey, { do: 'fold', key: view.foldKey }, [view.peek ? column([title, row([text(' '.repeat(cells(BAR))), block(r.did, width - cells(BAR), { dimColor: true })])]) : title]);
+  const fold = button(view.foldKey, { do: 'fold', key: view.foldKey }, [title]);
+  return view.peek ? column([fold, row([text(' '.repeat(cells(BAR))), block(r.did, width - cells(BAR), { dimColor: true })])]) : fold;
 }
 
 const FIELD_WORDS = { asked: 'you asked', did: 'you got', undo: 'to undo', gone: 'now gone', outcome: 'then' } as const;
@@ -152,6 +161,11 @@ export function openCardRows(r: Ruling, view: CardView): number {
   const inner = Math.max(8, view.columns - FRAME_CELLS);
   return 2 + 2 + (view.question === undefined ? 0 : wrappedRows(view.question, inner))
     + fieldsOf(r).reduce((n, f) => n + wrappedRows(f.value, inner - LABEL_CELLS), 0) + (buttonsOf(r, view).length > 0 ? 1 : 0);
+}
+
+/** The button that clears the board: pressed once it asks again, and only the second press clears. */
+export function resetButton(site: string, isArmed: boolean): CardNode {
+  return row([labelled(`${site}:reset`, isArmed ? 'Clear all? press again' : 'Reset', { do: 'reset' })]);
 }
 
 /** The button that answers `keep` for several decisions at once. */

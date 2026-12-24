@@ -73,9 +73,15 @@ export function stickyAdd(s: GodSpeedSticky, call: { question: string; ruling: s
   return { item, next: { next: s.next + 1, items: [...s.items, item] } };
 }
 
+/** The sticky without the items the user's Reset cleared, its numbering going on; `s` itself when it holds none of them. */
+export function stickyCleared(s: GodSpeedSticky, ids: readonly number[]): GodSpeedSticky {
+  const items = s.items.filter((item) => !ids.includes(item.id));
+  return items.length === s.items.length ? s : { ...s, items };
+}
+
 /** `god_speed_answer`: takes one item off once the user answered it, god speed on or off; an unknown id names the open ones. */
 /** `verdict`, kept or flipped, is owed for an item that carried a ruling: the rulings log records the user's call. */
-export function stickyRemove(s: GodSpeedSticky, call: { agentId?: string; id: unknown; outcome: unknown; verdict?: unknown }): { deny: string } | { text: string; next: GodSpeedSticky } {
+export function stickyRemove(s: GodSpeedSticky, call: { agentId?: string; id: unknown; outcome: unknown; verdict?: unknown; cleared?: readonly number[] }): { deny: string } | { text: string; next: GodSpeedSticky } {
   if (call.agentId !== undefined) return { deny: TOOL_TEXT.answerSubAgent };
   const outcome = field(call.outcome);
   if (outcome === '') return { deny: TOOL_TEXT.answerNoOutcome };
@@ -84,6 +90,8 @@ export function stickyRemove(s: GodSpeedSticky, call: { agentId?: string; id: un
   const id = call.id;
   if (typeof id !== 'number' || !Number.isInteger(id) || id < 1) return { deny: TOOL_TEXT.answerBadId(open) };
   const item = s.items.find((each) => each.id === id);
+  // `id < s.next`: a number this sticky has handed out; after /clear an old cleared id may not have been yet.
+  if (item === undefined && id < s.next && call.cleared?.includes(id)) return { deny: TOOL_TEXT.answerCleared(stickyIdText(id)) };
   if (item === undefined) return { deny: TOOL_TEXT.answerUnknown(stickyIdText(id), open) };
   if (call.verdict !== undefined && !(VERDICTS as readonly unknown[]).includes(call.verdict)) return { deny: TOOL_TEXT.answerBadVerdict };
   if (item.ruling !== undefined && call.verdict === undefined) return { deny: TOOL_TEXT.answerVerdictOwed(stickyIdText(id)) };

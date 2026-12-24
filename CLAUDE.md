@@ -10,7 +10,8 @@ in `plugins/god-speed/src/tools.ts` (a decision fitting none is craft, and
 refused), with what the user asked, what the model did, the step that undoes
 it and a reversal weight `{step|rework|never}`, to the rulings log; its
 `question` pins the ruling when the user reserved that call or a `rework` or
-`never` ruling was taken without their word. The sticky pane at the chat's
+`never` ruling was taken without their word. Logging and pinning work with
+god speed on or off and never change the switch. The sticky pane at the chat's
 right draws the log as a titled index: pinned questions as open cards, each
 standing decision a row a press opens to its card, answered ones folded. The
 user answers in words, which `god_speed_answer` records as a kept/flipped
@@ -18,7 +19,8 @@ verdict on a pinned item, or by a press only they can make: `keep` logs the
 decision kept, `undo` and `answer` only fill the prompt, and an undo counts
 once they send it. A main-chat `AskUserQuestion` under god speed is refused.
 By default the band shows while god speed is on; while off, it shows only the
-model's outcome or a question waiting with the pane closed (option `band` in
+model's outcome, or a question or decision waiting with the pane closed
+(option `band` in
 `plugins/god-speed/.claude-plugin/plugin.json`). The same law ships as the standalone
 skill `SKILL.md` for Claude Code, Codex and OpenCode.
 `README.md` is the behavioural spec.
@@ -48,7 +50,7 @@ skill `SKILL.md` for Claude Code, Codex and OpenCode.
 
 - Every on/off transition is a function in `plugins/god-speed/src/switch.ts`, and only the user's three doors call `switchOn`: the typed prompt (`promptContext`), `/god-speed` (`commandRun`), the band press.
 - A prompt counts as the user's only when its `origin.kind` is `composer` or `bridge` and it is not `isMeta`; `/god-speed` turns god speed on only from such an origin.
-- The tools are offered to the main chat from its first request whatever the switch, and `tool.offer` hides them only from sub-agents: a loop's offer is fixed before its first request, so a call the state does not allow is refused in its handler.
+- The tools are offered to the main chat from its first request whatever the switch, and `tool.offer` hides them only from sub-agents: a loop's offer is fixed before its first request, so a bad call is refused in its handler.
 - The switch and the sticky are each written only by a literal `$.state.set({ plugin: 'god-speed', key: '{switch|sticky}' }, …, { …, lasts: 'transcript' })` in the hooks module: the host keeps no value written any other way.
 - The law reaches the model as context on a main-chat prompt or a main-chat tool result, never through the system prompt (it would rewrite the prompt cache) and never to a sub-agent; a Skill call naming god-speed is refused.
 - A `/god-speed` name another owner holds never fails the start: `command.run` answers it, `command.describe` gives its menu line, and `prompt.attachment` always removes the `god-speed` entry from the model's skill listing for the main chat and every sub-agent.
