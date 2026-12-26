@@ -1,57 +1,42 @@
 import { atom, read, update } from 'claude-code';
-import type { EngineInterface, Register, RenderElement, Timer } from 'claude-code';
+import type { EngineInterface, Register, Timer } from 'claude-code';
 import { bandLayout, CAP, LIFT_LABEL } from '../src/band';
-import { elements, type CardNode, type Press } from '../src/card';
+import { boardCallNamed, boardFilePath, BOARD_MAX_BYTES, BOARD_UNDRAWN, boardOversized, boardPaneAllowed, boardReminder, boardText, boardUnreadable, type Board, type BoardPace } from '../src/board';
 import { inkOn } from '../src/color';
 import { COMMAND_SPEC, commandHolder } from '../src/command';
 import { askRefusal, lawBody, lawLookNeeded, lawNeedle, lineOwed, messagesHoldText, owedLines, promptContext, promptSwitch, skillNamesGodSpeed, skillRefusal } from '../src/context';
 import { DEFAULT_STATE_FILE, resolveOptions, type Options } from '../src/options';
-import { paneTree } from '../src/pane';
-import { answerText, promptAppended, rulingAnswered, rulingCheck, rulingIdText, rulingLogged, rulingOfItem, rulingPinnedText, resetNote, RULINGS_EMPTY, rulingsEndLines, rulingsFileBase, rulingsFileText, rulingsKept, rulingsParse, rulingsReset, rulingsTold, rulingsUndone, stickyPressed, undoText, waitingOf, type Cleared, type Ruling, type RulingsLog, type RulingVerdict } from '../src/rulings';
 import { skillListingWithout } from '../src/skill-listing';
 import { levelRow, onScreen, pluginLogDir, PluginLogQueue, type FlushResult, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
 import { stateFileLine, stateFilePath } from '../src/state-file';
-import { STICKY_EMPTY, stickyAdd, stickyCleared, stickyCountText, stickyIdText, stickyRead, stickyRemove, waitingText, type GodSpeedSticky, type GodSpeedStickyItem } from '../src/sticky';
-import { commandRun, commandVerb, OFF, statusEntry, switchCompacted, switchOff, switchOn, switchRead, toastText, toolLift, type GodSpeed } from '../src/switch';
-import { callRow, isResultDrawn, type CallProps } from '../src/tool-row';
-import { ANSWER_TOOL, OFF_TOOL, RULING_TOOL, TOOL_TEXT, TOOLS } from '../src/tools';
+import { commandRun, commandVerb, OFF, statusEntry, switchCompacted, switchOff, switchOn, switchPaneClosed, switchRead, toastText, toolLift, type BoardAt, type GodSpeed } from '../src/switch';
+import { OFF_TOOL, TOOL_TEXT, TOOLS } from '../src/tools';
 import { VERSION } from '../src/version';
 import { queueFate } from '../src/withdrawn';
 
 // Thin adapter: every decision lives in src/. The switch is one $.state value kept with the transcript, so a resume
 // and a compaction bring it back and a new session or /clear starts off. Only the user's typed prompt, the user's
-// /god-speed and the user's press on the band turn it on; the model's god_speed_off turns it off, with the outcome the band shows. The sticky is a
-// second $.state value kept the same way: a ruling logged with a question pins it, god_speed_answer takes it off; the Sticky pane draws both.
-// The three tools (src/tools.ts) are offered to the main chat from its first request whatever the switch says, so the
-// offer never changes mid-chat; a call the switch does not allow is refused at run.
-// The rulings log is a file, not state, so it outlasts a compaction and /clear: one append-only JSON line an entry,
-// per session beside the state file, drawn under the sticky's items and in the tools' transcript rows (src/tool-row.ts).
-// A press there keeps a decision or puts its undo words in the prompt; the words count once the user sends them.
-// Reset, pressed twice, appends one line that takes everything off the board; the next prompt of the user tells the model once.
-// Every event of the switch, the sticky, the rulings and the pane is a row of the plugin log, a refusal and a press too.
+// /god-speed and the user's press on the band turn it on; the model's god_speed_off turns it off, with the outcome the band shows.
+// The tool (src/tools.ts) is offered to the main chat from its first request whatever the switch says, so the offer
+// never changes mid-chat; a call the switch does not allow is refused at run.
+// The board (src/board.ts) is a file the model writes with its own file tools and this module only reads: looked at
+// after every tool result of any loop, at each start and turn end, and whenever Claude Code's file watcher sees it
+// change, so the pane redraws whoever wrote it. The main chat's Read, Write and Edit of that one path ask nobody.
+// Every event of the switch, the board and the pane is a row of the plugin log, a refusal too.
 
 const OFF_LISTED = `mcp__god-speed__${OFF_TOOL}` as const;
-const RULING_LISTED = `mcp__god-speed__${RULING_TOOL}` as const;
-const ANSWER_LISTED = `mcp__god-speed__${ANSWER_TOOL}` as const;
-const GOD_SPEED_TOOLS: readonly string[] = [OFF_LISTED, RULING_LISTED, ANSWER_LISTED];
-const PANE = 'sticky';
-const PANE_TITLE = 'Sticky';
+const PANE = 'board';
+const PANE_TITLE = 'Board';
 const COMMAND = COMMAND_SPEC.name;
 /** The sweep's frame interval while a turn runs under god speed, and the band's refresh otherwise (its minutes). */
 const FAST_MS = 150;
 const SLOW_MS = 30_000;
-/** A row's width while no surface has measured its own. */
-const FALLBACK_COLUMNS = 100;
-/** How long a pressed Reset waits for its second press. */
-const RESET_ARM_MS = 5_000;
-
 const SWITCH = atom({ plugin: 'god-speed', key: 'switch' } as const, OFF);
-const STICKY = atom({ plugin: 'god-speed', key: 'sticky' } as const, STICKY_EMPTY);
 const FRAME = atom({ plugin: 'god-speed', key: 'frame' } as const, 0);
 
 type Log = { queue: PluginLogQueue; session?: string };
-/** The rulings log as last read or written, for the session whose file `path` is under the option `stateFile`. */
-type Rulings = { session: string; stateFile: string; path: string; log: RulingsLog };
+/** The board as last looked at: the file at `path`, its version (0 absent, undefined unknown) and when it last changed. */
+type BoardSeen = { path: string; version: number | undefined; changedAt: number | null; board: Board };
 type State = {
   options: Options;
   law?: string;
@@ -68,19 +53,18 @@ type State = {
   isHeld: boolean;
   /** A registration refused because no session was bound yet: tried again at the next typed prompt. */
   isUnbound: boolean;
-  rulings?: Rulings;
-  /** A user prompt typed over a running turn, its effect on the switch waiting for the transcript to say it was delivered; `told`: the reset it carries. */
-  held?: { text: string; at: number; told?: Cleared };
-  /** Reset was pressed once, `at`, and waits for the second press until its timer disarms it. */
-  armed?: { at: number; timer: Timer };
-  /** The switch's `since` of the god-speed run already reminded to log its rulings; undefined before the first reminder. */
-  reminded?: number | null;
-  /** The rows the user opened, by fold key, in the pane and the transcript. */
-  opened: Set<string>;
-  /** The drawings that failed, by part and cause, each logged once: a part is drawn again many times a second. */
-  drawFailures: Set<string>;
-  /** Lines the model is owed of what the user pressed or undid, sent with the next main-chat prompt or tool result. */
-  notes: string[];
+  /** A user prompt typed over a running turn, its effect on the switch waiting for the transcript to say it was delivered. */
+  held?: { text: string; at: number };
+  /** Where the board is, for the session and state file `key` names. */
+  boardAt?: { key: string; path: string };
+  seen?: BoardSeen;
+  /** Looks at the board, one at a time. */
+  boardWork: Promise<void>;
+  /** The last reminder and the main chat's tool results since it, the board's last change or the run's start. */
+  remindedAt: number | null;
+  steps: number;
+  /** The warnings already said that would repeat (`faultOnce`), by their text. */
+  faultsSaid: Set<string>;
 };
 
 const TRANSCRIPT_TAIL = 1 << 21;
@@ -104,8 +88,6 @@ async function heldSettle(st: State, $: EngineInterface): Promise<void> {
     if (fate === 'pending' && (await $.clock.now()) - held.at < HELD_GRACE_MS) return;
     delete st.held;
     plog(st, $, 'info', fate === 'withdrawn' ? 'prompt-withdrawn' : 'prompt-settled', `a prompt typed over a running turn was ${fate === 'withdrawn' ? 'pulled back' : 'taken in'}`, 'heldSettle', { fate });
-    if (fate !== 'withdrawn' && held.told !== undefined) await resetTold(st, $, held.told);
-    if (fate !== 'withdrawn') await promptUndoes(st, $, held.text);
     if (fate !== 'withdrawn') await change(st, $, (s) => ({ next: promptSwitch(s, { text: held.text, isUser: true, now: held.at }, st.options.patterns) }));
   } catch (error) {
     delete st.held;
@@ -241,6 +223,7 @@ async function publish(st: State, $: EngineInterface, before: GodSpeed, after: G
   if (st.options.statusLine) $.ui.status(statusEntry(after));
   tickerSync(st, $);
   if (before.isOn === after.isOn) return;
+  st.steps = 0;
   $.ui.toast(toastText(after));
   plog(st, $, 'info', after.isOn ? 'on' : 'off', toastText(after), 'publish', { by: after.by, status: after.status, reason: after.reason });
   await writeStateFile(st, $, after);
@@ -266,238 +249,108 @@ async function change<T extends { next: GodSpeed }>(st: State, $: EngineInterfac
   }
 }
 
-/**
- * Applies one step to the stored sticky, as `change` does for the switch, then opens or closes the pane. A second
- * function, not a parameter of `change`: the host keeps only a value written with a literal key.
- */
-async function stickyChange<T extends { next: GodSpeedSticky }>(st: State, $: EngineInterface, step: (s: GodSpeedSticky) => T): Promise<T> {
-  for (let attempt = 0; ; attempt += 1) {
-    const stored = await $.state.get({ plugin: 'god-speed', key: 'sticky' });
-    const before = stickyRead(stored.value);
-    const out = step(before);
-    if (out.next === before) return out;
-    const written = await $.state.set({ plugin: 'god-speed', key: 'sticky' }, out.next, { ifVersion: stored.version, lasts: 'transcript' });
-    if (written.isSet) {
-      await paneSync(st, $, 'stickyChange');
-      return out;
-    }
-    if (attempt >= 4) throw new Error('the sticky kept changing under five writes in a row');
+/** The session's board, absolute; read once per session and state file. */
+async function boardPath(st: State, $: EngineInterface): Promise<string> {
+  const session = await $.session.id(), stateFile = st.options.stateFile, key = `${session}\n${stateFile}`;
+  if (st.boardAt?.key === key) return st.boardAt.path;
+  const path = boardFilePath(stateFile, DEFAULT_STATE_FILE, session, await $.env.get('HOME'), await $.session.root());
+  st.boardAt = { key, path };
+  return path;
+}
+
+/** What stands at the board's path; `known` itself while the file has not changed since. A failed look is a line the pane shows, never an absent board. */
+async function boardRead($: EngineInterface, path: string, known: BoardSeen | undefined): Promise<BoardSeen> {
+  let version: number | undefined, changedAt: number | null = null;
+  try {
+    if (!(await $.fs.exists(path))) return known?.board.kind === 'absent' && known.version === 0 ? known : { path, version: 0, changedAt, board: { kind: 'absent' } };
+    const stat = await $.fs.stat(path);
+    version = stat.version;
+    changedAt = stat.mtimeMs;
+    if (known !== undefined && version !== undefined && known.version === version && !(known.board.kind === 'fault' && known.board.event === 'board-unreadable')) return known;
+    if (stat.kind !== 'file') return { path, version, changedAt, board: boardUnreadable(path, 'it is not a file') };
+    if (stat.size > BOARD_MAX_BYTES) return { path, version, changedAt, board: boardOversized(path, stat.size) };
+    return { path, version, changedAt, board: boardText(await $.fs.read(path)) };
+  } catch (error) {
+    return { path, version, changedAt, board: boardUnreadable(path, message(error)) };
   }
 }
 
-/** The pane is up while the sticky holds items or the log holds rulings: opened unasked when one lands, closed when both are empty. Never throws. */
-async function paneSync(st: State, $: EngineInterface, where: string): Promise<void> {
+const boardDrawn = (board: Board): string => (board.kind === 'absent' ? '' : board.kind === 'text' ? board.text : board.line);
+
+/** Looks at the board, after any look already running: a change redraws the pane and may open it. `isStart` fits the pane to the session though nothing changed. Never throws. */
+function boardLook(st: State, $: EngineInterface, where: string, isStart = false): Promise<void> {
+  st.boardWork = st.boardWork.then(() => boardLookNow(st, $, where, isStart)).catch((error: unknown) => faultOnce(st, $, 'board-look-failed', where, error, `god-speed: looking at the board failed, the pane may show an old one: ${message(error)}`));
+  return st.boardWork;
+}
+
+async function boardLookNow(st: State, $: EngineInterface, where: string, isStart: boolean): Promise<void> {
+  const path = await boardPath(st, $);
+  const known = st.seen?.path === path ? st.seen : undefined;
+  const seen = await boardRead($, path, known);
+  st.seen = seen;
+  if (seen === known && !isStart) return;
+  const isChange = known !== undefined && seen !== known && (seen.version !== known.version || boardDrawn(seen.board) !== boardDrawn(known.board));
+  if (isChange || (known === undefined && seen.board.kind !== 'absent')) {
+    if (seen.board.kind === 'fault') plog(st, $, 'warning', seen.board.event, `god-speed: ${seen.board.line}`, where, { path });
+    redraw(st, $, where);
+  }
+  if (isChange) {
+    st.steps = 0;
+    if (seen.board.kind !== 'fault') plog(st, $, 'info', 'board-changed', seen.board.kind === 'absent' ? 'the board is empty or gone' : 'the board was rewritten', where, { chars: boardDrawn(seen.board).length });
+  }
+  await paneSync(st, $, where, isChange);
+}
+
+/** The pane is up while the board has content: opened unasked, never over the user's own close in the same run, and closed where a new session has none. Never throws. */
+async function paneSync(st: State, $: EngineInterface, where: string, isChange: boolean): Promise<void> {
   try {
-    const sticky = stickyRead(await read($, STICKY));
-    const { log } = await rulingsLoad(st, $);
-    const isWanted = sticky.items.length > 0 || log.rulings.length > 0;
+    const isWanted = st.seen !== undefined && st.seen.board.kind !== 'absent';
     const isUp = (await $.ui.panes()).some((pane) => pane.id === PANE);
     if (isWanted === isUp) return;
-    if (isWanted) await $.ui.open({ id: PANE, title: PANE_TITLE });
-    else await $.ui.close({ id: PANE });
-    plog(st, $, 'info', isWanted ? 'pane-opened' : 'pane-closed', `the Sticky pane ${isWanted ? 'opened' : 'closed'}`, where, { pinned: sticky.items.length, rulings: log.rulings.length });
-  } catch (error) {
-    fault(st, $, 'warning', 'sticky-pane-failed', where, error, `god-speed: opening or closing the sticky pane failed: ${message(error)}`);
-  }
-}
-
-/** The text of the session's rulings file, '' while it is absent. */
-async function rulingsFileRead($: EngineInterface, path: string): Promise<string> {
-  return (await $.fs.exists(path)) ? await $.fs.read(path) : '';
-}
-
-/**
- * The rulings log, read from its file once per session and state file (the state file's folder, its name
- * `rulings.{session}.jsonl`): a drawing may read it before the start read the options, so the option is part of the key.
- */
-async function rulingsLoad(st: State, $: EngineInterface): Promise<Rulings> {
-  const session = await $.session.id(), stateFile = st.options.stateFile;
-  if (st.rulings?.session === session && st.rulings.stateFile === stateFile) return st.rulings;
-  const path = stateFilePath(rulingsFileBase(stateFile, DEFAULT_STATE_FILE), session, await $.env.get('HOME'));
-  const log = rulingsParse(await rulingsFileRead($, path));
-  if (log.skipped > 0) plog(st, $, 'warning', 'rulings-lines-skipped', `god-speed: ${log.skipped} line(s) of ${path} did not parse and were skipped`, 'rulingsLoad', { path, skipped: log.skipped });
-  const loaded: Rulings = { session, stateFile, path, log };
-  if (st.options.stateFile === stateFile) st.rulings = loaded;
-  return loaded;
-}
-
-/**
- * Appends the one line `step` words to the rulings file, read and written at one version (tried again when another
- * write came between), then fits the pane; resolves the step's answer, a refusal or null appending nothing.
- * shortcut: `$.fs` has no append, so a line lands by a conditional write of the whole file, read whole under the 4 MiB
- * read cap; a log nearing that size needs a ranged read or a rotation.
- * `isQuiet`: a line that changes nothing on the board leaves the pane as the user left it.
- */
-async function rulingsChange<T extends { line: string; next: RulingsLog }>(st: State, $: EngineInterface, step: (log: RulingsLog) => T | { deny: string } | null, isQuiet = false): Promise<T | { deny: string } | null> {
-  const { session, stateFile, path } = await rulingsLoad(st, $);
-  for (let attempt = 0; ; attempt += 1) {
-    const isThere = await $.fs.exists(path);
-    const version = isThere ? (await $.fs.stat(path)).version : 0;
-    if (version === undefined) throw new Error(`${path} answers no version to append at`);
-    const before = isThere ? await $.fs.read(path) : '';
-    const out = step(rulingsParse(before));
-    if (out === null || 'deny' in out) return out;
-    const written = await $.fs.write(path, rulingsFileText(before, out.line), { ifVersion: version });
-    if (written.isSet) {
-      st.rulings = { session, stateFile, path, log: out.next };
-      if (isQuiet) return out;
-      // The second press clears only what the first one was pressed over.
-      resetDisarm(st, $);
-      await paneSync(st, $, 'rulingsChange');
-      redraw(st, $, 'rulingsChange');
-      return out;
+    if (!isWanted) await $.ui.close({ id: PANE });
+    else {
+      if (!boardPaneAllowed(switchRead(await read($, SWITCH)), isChange)) return;
+      // Unasked, Claude Code draws no pane on a narrow terminal, and the user would see nothing at all.
+      if (!(await paneShow(st, $)) && isChange) $.ui.toast(BOARD_UNDRAWN);
     }
-    if (attempt >= 4) throw new Error(`${path} kept changing under five appends in a row`);
+    plog(st, $, 'info', isWanted ? 'pane-opened' : 'pane-closed', `the board's pane ${isWanted ? 'opened' : 'closed'}`, where);
+  } catch (error) {
+    fault(st, $, 'warning', 'board-pane-failed', where, error, `god-speed: opening or closing the board's pane failed: ${message(error)}`);
   }
 }
 
-/** Asks for every drawing again: the engine keeps the last one, and neither the log nor a fold is a $.state value. */
+/** Opens the pane, whatever closed it before: a close of the user's is over. Resolves whether the terminal draws it. */
+async function paneShow(st: State, $: EngineInterface): Promise<boolean> {
+  const { isPlaced } = await $.ui.open({ id: PANE, title: PANE_TITLE });
+  await change(st, $, (s) => ({ next: switchPaneClosed(s, null) }));
+  return isPlaced;
+}
+
+/** Asks for the pane's drawing again: the engine keeps the last one, and the board is no $.state value. */
 function redraw(st: State, $: EngineInterface, where: string): void {
   try { $.ui.invalidate('ui.render'); }
-  catch (error) { fault(st, $, 'warning', 'sticky-pane-stale', where, error, `god-speed: the sticky pane may keep its old rulings: ${message(error)}`); }
+  catch (error) { fault(st, $, 'warning', 'board-pane-stale', where, error, `god-speed: the pane may keep an old board: ${message(error)}`); }
 }
 
-/** After the user answered `targets` themselves: their items leave the sticky, the model is owed a line for those, and each answer is a log row. */
-async function pressedSettle(st: State, $: EngineInterface, targets: readonly Ruling[], verdict: RulingVerdict, by: 'press' | 'prompt'): Promise<void> {
-  let note = '';
-  await stickyChange(st, $, (s) => { const out = stickyPressed(s, targets, verdict); note = out.note; return out; });
-  if (note !== '') st.notes.push(note);
-  for (const r of targets) plog(st, $, 'info', 'ruling-answered', `${rulingIdText(r.id)} ${verdict} by the user: ${r.name}`, 'pressedSettle', { ruling: r.id, verdict, by, was: r.state, ...(r.sticky === undefined ? {} : { sticky: r.sticky }) });
-}
-
-/** A sent prompt's undo lines: each ruling whose undo words it holds is flipped. Never throws: the prompt goes on, and the model reads the words anyway. */
-async function promptUndoes(st: State, $: EngineInterface, prompt: string): Promise<void> {
+/** `/god-speed board`: the pane, opened whatever closed it. */
+async function paneOpen(st: State, $: EngineInterface): Promise<string> {
+  await boardLook(st, $, 'command.run');
+  if (st.seen === undefined) return 'The board could not be looked at; the plugin log says why.';
+  if (st.seen.board.kind === 'absent') return 'No board in this chat yet: the model writes one while god speed is on.';
   try {
-    const now = await $.clock.now();
-    if (rulingsUndone((await rulingsLoad(st, $)).log, prompt, now) === null) return;
-    const out = await rulingsChange(st, $, (log) => rulingsUndone(log, prompt, now));
-    if (out !== null && !('deny' in out)) await pressedSettle(st, $, out.targets, 'flipped', 'prompt');
+    await paneShow(st, $);
+    plog(st, $, 'info', 'pane-opened', "the user opened the board's pane", 'command.run');
   } catch (error) {
-    fault(st, $, 'warning', 'undo-unlogged', 'promptUndoes', error, `god-speed: logging the undo in the prompt failed, the pane still shows the decision as standing: ${message(error)}`);
+    fault(st, $, 'warning', 'board-pane-failed', 'command.run', error, `god-speed: opening the board's pane failed: ${message(error)}`);
+    return `The pane did not open; the board is ${st.seen.path}`;
   }
+  return `The board is in the pane beside the chat: ${st.seen.path}`;
 }
 
-/** The reset note owed to a prompt, null for none. Never throws: the prompt goes on. */
-async function resetOwed(st: State, $: EngineInterface): Promise<{ note: string; told: Cleared } | null> {
-  try {
-    return resetNote((await rulingsLoad(st, $)).log, st.held?.told);
-  } catch (error) {
-    fault(st, $, 'warning', 'reset-note-failed', 'resetOwed', error, `god-speed: reading whether you cleared the board failed, the model is not told yet: ${message(error)}`);
-    return null;
-  }
-}
-
-/** Marks a reset told in the log file, so a reload does not say it again. Never throws. */
-async function resetTold(st: State, $: EngineInterface, told: Cleared): Promise<void> {
-  try {
-    const now = await $.clock.now();
-    await rulingsChange(st, $, (log) => rulingsTold(log, told, now), true);
-  } catch (error) {
-    fault(st, $, 'warning', 'reset-note-failed', 'resetTold', error, `god-speed: noting that the model was told of your Reset failed, it may be told again: ${message(error)}`);
-  }
-}
-
-function resetDisarm(st: State, $: EngineInterface): void {
-  if (st.armed === undefined) return;
-  st.armed.timer.cancel();
-  delete st.armed;
-  redraw(st, $, 'resetDisarm');
-}
-
-/** A press on Reset: the first arms it, a second within `RESET_ARM_MS` clears the rulings and the pinned questions. */
-async function resetPress(st: State, $: EngineInterface): Promise<void> {
-  const now = await $.clock.now(), isSecond = st.armed !== undefined && now - st.armed.at < RESET_ARM_MS;
-  resetDisarm(st, $);
-  if (!isSecond) {
-    st.armed = { at: now, timer: $.clock.after(RESET_ARM_MS, () => resetDisarm(st, $)) };
-    plog(st, $, 'debug', 'reset-armed', 'Reset waits for its second press', 'resetPress');
-    redraw(st, $, 'resetPress');
-    return;
-  }
-  const items = stickyRead(await read($, STICKY)).items.map((item) => item.id);
-  const out = await rulingsChange(st, $, (log) => rulingsReset(log, items, now));
-  if (out === null || 'deny' in out) return pressIdle(st, $, { do: 'reset' });
-  await stickyChange(st, $, (s) => ({ next: stickyCleared(s, out.cleared.items) }));
-  plog(st, $, 'info', 'board-reset', 'the user cleared the board', 'resetPress', { rulings: out.cleared.rulings.length, items: out.cleared.items.length });
-}
-
-/** A press on a decision or question answered meanwhile, on a drawing not yet redrawn: nothing to do, and a row says so. */
-function pressIdle(st: State, $: EngineInterface, press: Press): void {
-  plog(st, $, 'info', 'press-idle', `the press on ${press.do} found nothing left to answer`, 'cardPress', { ...press });
-  redraw(st, $, 'cardPress');
-}
-
-/** A press's words go in the prompt box, after what the user typed there; the user sends them. */
-async function promptFill(st: State, $: EngineInterface, press: Extract<Press, { do: 'undo' | 'answer' }>): Promise<void> {
-  const { log } = await rulingsLoad(st, $);
-  let words: string | undefined, about: string, taken: string;
-  if (press.do === 'undo') {
-    const r = log.rulings.find((each) => each.id === press.id);
-    words = r === undefined ? undefined : undoText(r);
-    about = `the undo of ${rulingIdText(press.id)}`; taken = 'The undo is in your prompt: Enter sends it';
-  } else {
-    const item = stickyRead(await read($, STICKY)).items.find((each) => each.id === press.item);
-    words = item === undefined ? undefined : answerText(item, rulingOfItem(log, item));
-    about = `the answer to ${stickyIdText(press.item)}`; taken = 'Type your answer at the end of your prompt, then Enter';
-  }
-  if (words === undefined) return pressIdle(st, $, press);
-  const added = promptAppended((await $.prompt.read()).text, words);
-  const filled = added === '' ? { isFilled: true } : await $.prompt.fill({ text: added, mode: 'append' });
-  plog(st, $, filled.isFilled ? 'info' : 'warning', filled.isFilled ? 'prompt-filled' : 'prompt-fill-refused', `${about} ${filled.isFilled ? 'is in the prompt' : 'did not reach the prompt'}`, 'promptFill', { ...press, wasThere: added === '', ...('refusal' in filled && filled.refusal !== undefined ? { refusal: filled.refusal } : {}) });
-  $.ui.toast(filled.isFilled ? taken : `The prompt took no text. Type it yourself: ${words}`);
-}
-
-/** A press in the pane or on a transcript row; only the person presses. */
-async function cardPress(st: State, $: EngineInterface, press: Press): Promise<void> {
-  try {
-    if (press.do === 'reset') return await resetPress(st, $);
-    resetDisarm(st, $);
-    if (press.do === 'fold') {
-      const isOpened = !st.opened.delete(press.key);
-      if (isOpened) st.opened.add(press.key);
-      plog(st, $, 'debug', 'fold', `${press.key} ${isOpened ? 'opened' : 'closed'}`, 'cardPress');
-      redraw(st, $, 'cardPress');
-    } else if (press.do !== 'keep') {
-      await promptFill(st, $, press);
-    } else {
-      const now = await $.clock.now(), out = await rulingsChange(st, $, (log) => rulingsKept(log, press.ids, now));
-      if (out === null || 'deny' in out) pressIdle(st, $, press);
-      else await pressedSettle(st, $, out.targets, 'kept', 'press');
-    }
-  } catch (error) {
-    fault(st, $, 'error', 'card-press-failed', 'cardPress', error, `god-speed: the press on ${press.do} failed: ${message(error)}`);
-  }
-}
-
-/** `/god-speed decisions` and a press on the band's count: the pane, opened whatever closed it. */
-async function paneOpen(st: State, $: EngineInterface, where: 'command.run' | 'band'): Promise<string> {
-  const sticky = stickyRead(await read($, STICKY)), { log } = await rulingsLoad(st, $);
-  if (sticky.items.length === 0 && log.rulings.length === 0) return 'No decision logged in this chat.';
-  try {
-    await $.ui.open({ id: PANE, title: PANE_TITLE });
-    plog(st, $, 'info', 'pane-opened', 'the user opened the Sticky pane', where, { pinned: sticky.items.length, rulings: log.rulings.length });
-  } catch (error) {
-    fault(st, $, 'warning', 'sticky-pane-failed', where, error, `god-speed: opening the sticky pane failed: ${message(error)}`);
-  }
-  return `${waitingText(waitingOf(log, sticky))}, in the Sticky pane.`;
-}
-
-/** The log as last read, empty before the first read. */
-function rulingsKnown(st: State): RulingsLog {
-  return st.rulings?.log ?? RULINGS_EMPTY;
-}
-
-/** Logs the user's verdict on the ruling a removed item carried; the answer's added words, '' for none. Never throws. */
-async function stickyRulingAnswer(st: State, $: EngineInterface, item: GodSpeedStickyItem | undefined, input: { outcome?: unknown; verdict?: unknown }, now: number): Promise<string> {
-  if (item?.ruling === undefined || (input.verdict !== 'kept' && input.verdict !== 'flipped')) return '';
-  const verdict = input.verdict, outcome = typeof input.outcome === 'string' ? input.outcome : '';
-  try {
-    const out = await rulingsChange(st, $, (log) => rulingAnswered(log, { sticky: item.id, verdict, outcome, now }));
-    return out !== null && !('deny' in out) ? ` ${out.text}` : '';
-  } catch (error) {
-    fault(st, $, 'warning', 'rulings-append-failed', 'stickyRulingAnswer', error, `god-speed: logging the verdict on the ruling of ${stickyIdText(item.id)} failed: ${message(error)}`);
-    return TOOL_TEXT.answerUnlogged;
-  }
+/** Whether the board's own name is a link, which would lead a write elsewhere; a name nothing stands at is none. */
+async function boardIsLink($: EngineInterface, path: string): Promise<boolean> {
+  try { return (await $.fs.stat(path)).isLink; }
+  catch { return $.fs.exists(path); }
 }
 
 /** A press on the band: only the person presses, so it may turn god speed on as well as off. */
@@ -574,43 +427,38 @@ function toolFailed(st: State, $: EngineInterface, tool: string, error: unknown,
   return { deny };
 }
 
-/** The lines owed for what the user pressed since the model's last request, handed over once. */
-function notesTake(st: State): string[] {
-  return st.notes.splice(0);
+/** A warning a part would repeat many times a second or a call: logged once per cause. */
+function faultOnce(st: State, $: EngineInterface, event: string, where: string, error: unknown, text: string): void {
+  if (st.faultsSaid.has(text)) return;
+  st.faultsSaid.add(text);
+  fault(st, $, 'warning', event, where, error, text);
 }
 
-/** A drawing's plain nodes as the surface's elements, each button running its own press; a node `part` cannot draw is left out and logged. */
-function drawn(st: State, $: EngineInterface, ui: Record<'Box' | 'Text' | 'Button', (props: never) => unknown>, tree: CardNode, part: string): unknown {
-  return elements(tree, (node, children) => {
-    const press = node.press;
-    return ui[node.type]({ ...node.props, ...(children.length === 0 ? {} : { children }), ...(press === undefined ? {} : { onPress: () => cardPress(st, $, press) }) } as never);
-  }, (error) => drawFailed(st, $, part, error));
-}
-
-/** A drawing that broke: Claude Code's own shows in its place, and the cause is a row once. */
+/** A drawing that broke: Claude Code's own, or one plain line, shows in its place. */
 function drawFailed(st: State, $: EngineInterface, part: string, error: unknown): void {
-  const key = `${part}: ${message(error)}`;
-  if (st.drawFailures.has(key)) return;
-  st.drawFailures.add(key);
-  fault(st, $, 'warning', 'draw-failed', 'ui.render', error, `god-speed: drawing the ${part} failed: ${message(error)}`);
+  faultOnce(st, $, 'draw-failed', 'ui.render', error, `god-speed: drawing the ${part} failed: ${message(error)}`);
 }
+
+/** Whether the board last looked at has something to show. */
+const hasBoard = (st: State): boolean => st.seen !== undefined && st.seen.board.kind !== 'absent';
+async function boardAt(st: State, $: EngineInterface): Promise<BoardAt> { return { path: await boardPath(st, $), hasBoard: hasBoard(st) }; }
 
 const isUserOrigin = (kind: string): boolean => kind === 'composer' || kind === 'bridge';
 
 export const register: Register = (on, config) => {
-  const st: State = { options: resolveOptions({}), isWorking: false, isOn: false, logWork: Promise.resolve(), logFailed: false, isHeld: false, isUnbound: false, opened: new Set(), drawFailures: new Set(), notes: [] };
+  const st: State = { options: resolveOptions({}), isWorking: false, isOn: false, logWork: Promise.resolve(), logFailed: false, isHeld: false, isUnbound: false, faultsSaid: new Set(), boardWork: Promise.resolve(), remindedAt: null, steps: 0 };
 
   on('session.start', async ($, e, next) => {
     try {
       await loadOptions(st, $, config);
       await offer(st, $);
-      await paneSync(st, $, 'session.start');
+      await boardLook(st, $, 'session.start', true);
       const s = switchRead(await read($, SWITCH));
       st.isOn = s.isOn;
       if (st.options.statusLine) $.ui.status(statusEntry(s));
       await writeStateFile(st, $, s);
       tickerSync(st, $);
-      plog(st, $, 'info', 'started', `god-speed ${VERSION} started, god speed ${s.isOn ? 'on' : 'off'}`, 'session.start', { isOn: s.isOn, rulings: rulingsKnown(st).rulings.length, band: st.options.band, isHeld: st.isHeld });
+      plog(st, $, 'info', 'started', `god-speed ${VERSION} started, god speed ${s.isOn ? 'on' : 'off'}`, 'session.start', { isOn: s.isOn, hasBoard: hasBoard(st), band: st.options.band, isHeld: st.isHeld });
     } catch (error) {
       fault(st, $, 'error', 'session-start-failed', 'session.start', error, `god-speed: starting failed, god speed may be unavailable: ${message(error)}`);
     }
@@ -632,24 +480,17 @@ export const register: Register = (on, config) => {
       // Typed over a running turn (turnId set), the prompt may still be pulled back: its effect on the switch waits.
       const isQueued = isUser && e.turnId !== undefined;
       if (isQueued) {
-        if (st.held?.told !== undefined) await resetTold(st, $, st.held.told);
-        if (st.held !== undefined) await promptUndoes(st, $, st.held.text);
         if (st.held !== undefined) await change(st, $, (s) => ({ next: promptSwitch(s, { text: st.held!.text, isUser: true, now: st.held!.at }, st.options.patterns) }));
         st.held = { text: e.text, at: now };
         plog(st, $, 'debug', 'prompt-held', 'a prompt typed over a running turn waits to be taken in', 'prompt.submit');
-      } else if (isUser) await promptUndoes(st, $, e.text);
+      }
       const prompt = { text: e.text, isUser: isUser && !isQueued, now };
       const lawFound = lawLookNeeded(promptSwitch(switchRead(await read($, SWITCH)), prompt, st.options.patterns)) && await lawInContext(st, $, law, 'prompt.submit');
-      const sticky = stickyRead(await read($, STICKY));
-      const out = await change(st, $, (s) => promptContext(s, prompt, st.options.patterns, law, lawFound, sticky, rulingsKnown(st)));
+      await boardLook(st, $, 'prompt.submit');
+      const board = await boardAt(st, $);
+      const out = await change(st, $, (s) => promptContext(s, prompt, st.options.patterns, law, lawFound, board));
       if (st.options.stateFile !== '' && st.fileSession !== (await $.session.id())) await writeStateFile(st, $, out.next);
-      // A queued prompt carries the reset note too, marked told only once it is taken in.
-      const reset = isUser ? await resetOwed(st, $) : null;
-      const context = [...out.context, ...(isQueued ? [] : notesTake(st)), ...(reset === null ? [] : [reset.note])];
-      if (reset !== null) {
-        if (!isQueued) await resetTold(st, $, reset.told);
-        else if (st.held !== undefined) st.held.told = reset.told;
-      }
+      const context = out.context;
       if (isUser && out.next.isOn) plog(st, $, 'debug', 'request', `request ${out.next.requests} under god speed`, 'prompt.submit', { requests: out.next.requests });
       if (context.length > 0) plog(st, $, 'info', 'model-told', `${context.length} line(s) added to a prompt`, 'prompt.submit', { lines: context.map((line) => line.split('\n')[0]!.slice(0, 160)), chars: context.join('\n').length });
       if (context.length > 0) return next({ ...e, context: [...(e.context ?? []), ...context] });
@@ -661,8 +502,8 @@ export const register: Register = (on, config) => {
 
   on('command.run', { command: COMMAND }, async ($, e) => {
     const now = await $.clock.now();
-    const decisions = commandVerb(e.args) === 'decisions' ? await paneOpen(st, $, 'command.run') : '';
-    const out = await change(st, $, (s) => commandRun(s, e.args, isUserOrigin(e.origin.kind), now, st.isHeld, decisions));
+    const board = commandVerb(e.args) === 'board' ? await paneOpen(st, $) : '';
+    const out = await change(st, $, (s) => commandRun(s, e.args, isUserOrigin(e.origin.kind), now, st.isHeld, board));
     plog(st, $, 'info', 'command', out.text, 'command.run', { args: e.args, origin: e.origin.kind });
     return { text: out.text, isTextDisplayOnly: true };
   }).catch(($, e, next) => {
@@ -684,25 +525,19 @@ export const register: Register = (on, config) => {
     return next(e);
   });
 
-  // Every tool is offered to the main chat whatever the switch says, never to a sub-agent; tool.run refuses one that
+  // The tool is offered to the main chat whatever the switch says, never to a sub-agent; tool.run refuses one that
   // calls it anyway. The answer reads nothing that changes, so the offer made at a loop's first request holds.
   on('tool.offer', { tool: /^mcp__god-speed__/ }, ($, e, next) => (e.agentId !== undefined ? { isOffered: false } : next(e)))
     .catch(($, e, next) => (e.agentId !== undefined ? { isOffered: false } : next(e)));
 
   on('tool.run', { tool: OFF_LISTED }, async ($, e) => {
     const now = await $.clock.now();
-    const input = e as unknown as { status?: unknown; reason?: unknown; noRulings?: unknown };
-    const sticky = stickyRead(await read($, STICKY));
-    let log: RulingsLog | null = null;
-    try {
-      log = (await rulingsLoad(st, $)).log;
-    } catch (error) {
-      fault(st, $, 'warning', 'rulings-read-failed', 'tool.run', error, `god-speed: reading the rulings log failed, so god_speed_off ended without listing it: ${message(error)}`);
-    }
-    const known = log;
+    const input = e as unknown as { status?: unknown; reason?: unknown };
+    await boardLook(st, $, 'tool.run');
+    const board = await boardAt(st, $);
     let answer: { deny: string } | { text: string } = { deny: TOOL_TEXT.noAnswer };
     await change(st, $, (s) => {
-      const out = toolLift(s, { ...(e.agentId === undefined ? {} : { agentId: e.agentId }), status: input.status, reason: input.reason, noRulings: input.noRulings, now }, known === null ? null : rulingsEndLines(known, sticky, s.since));
+      const out = toolLift(s, { ...(e.agentId === undefined ? {} : { agentId: e.agentId }), status: input.status, reason: input.reason, now }, board);
       answer = out;
       return { next: 'deny' in out ? s : out.next };
     });
@@ -711,60 +546,30 @@ export const register: Register = (on, config) => {
     return { result: settled.text, content: [{ type: 'text', text: settled.text }] };
   }).catch(($, e, next) => toolFailed(st, $, OFF_TOOL, next.error, TOOL_TEXT.offFailed));
 
-  // A ruling: logged god speed on or off, the switch untouched; with a question, pinned first so its log line names the item.
-  on('tool.run', { tool: RULING_LISTED }, async ($, e) => {
-    const now = await $.clock.now();
-    const input = e as unknown as { kind?: unknown; name?: unknown; asked?: unknown; did?: unknown; undo?: unknown; reversal?: unknown; question?: unknown };
-    const call = rulingCheck({ ...(e.agentId === undefined ? {} : { agentId: e.agentId }), kind: input.kind, name: input.name, asked: input.asked, did: input.did, undo: input.undo, reversal: input.reversal, question: input.question });
-    if ('deny' in call) return refused(st, $, 'ruling-refused', 'tool.run', call.deny, { kind: input.kind, name: input.name, agentId: e.agentId });
-    let pinned: { item: GodSpeedStickyItem; count: number } | undefined;
-    if (call.question !== '') {
-      await stickyChange(st, $, (s) => {
-        const out = stickyAdd(s, { question: call.question, ruling: call.did, now });
-        pinned = { item: out.item, count: out.next.items.length };
-        return out;
-      });
+  // The main chat's file tools on the board and its own end of god speed ask nobody: the user is away. Only an ask of the
+  // mode's own is answered; a rule or setting of the user's, another hook's ask, an organization's ceiling and every
+  // refusal stand, and so does the ask where the board's name is a link.
+  on('tool.check', { tool: /^(Read|Write|Edit|mcp__god-speed__god_speed_off)$/ }, async ($, e, next) => {
+    const verdict = await next(e);
+    if (verdict.decision !== 'ask' || verdict.rule !== undefined || verdict.hook !== undefined || verdict.plugin !== undefined
+      || verdict.setting !== undefined || (verdict.ceiling !== undefined && verdict.ceiling !== 'allow')) return verdict;
+    if (e.tool === OFF_LISTED) return e.agentId === undefined ? { decision: 'allow', reason: 'it only ends god speed' } : verdict;
+    const path = await boardPath(st, $);
+    if (!boardCallNamed(e, path)) return verdict;
+    if (await boardIsLink($, path)) {
+      plog(st, $, 'warning', 'board-linked', `god-speed: the board ${path} is a link, so a ${e.tool} of it asks as usual`, 'tool.check', { tool: e.tool });
+      return verdict;
     }
-    const pin = pinned as { item: GodSpeedStickyItem; count: number } | undefined;
-    let text: string;
-    try {
-      const out = await rulingsChange(st, $, (log) => rulingLogged(log, { name: call.name, kind: call.kind, asked: call.asked, did: call.did, undo: call.undo, reversal: call.reversal, ...(pin === undefined ? {} : { sticky: pin.item.id }), now }));
-      if (out === null || 'deny' in out) throw new Error('the log refused the line');
-      plog(st, $, 'info', 'ruling-logged', `${rulingIdText(out.id)} ${call.kind}: ${call.name}`, 'tool.run', { ruling: out.id, kind: call.kind, reversal: call.reversal, name: call.name, did: call.did, ...(pin === undefined ? {} : { sticky: pin.item.id, question: call.question }) });
-      text = pin === undefined ? out.text : rulingPinnedText(out, pin.item.id, pin.count);
-    } catch (error) {
-      if (pin === undefined) throw error;
-      fault(st, $, 'warning', 'rulings-append-failed', 'tool.run', error, `god-speed: logging the ruling of ${stickyIdText(pin.item.id)} failed: ${message(error)}`);
-      text = TOOL_TEXT.rulingUnlogged(stickyIdText(pin.item.id), stickyCountText(pin.count));
-    }
-    return { result: text, content: [{ type: 'text', text }] };
-  }).catch(($, e, next) => toolFailed(st, $, RULING_TOOL, next.error, TOOL_TEXT.rulingFailed));
-
-  // An answer: takes a pinned item off, god speed on or off, logging the user's verdict on its ruling.
-  on('tool.run', { tool: ANSWER_LISTED }, async ($, e) => {
-    const now = await $.clock.now();
-    const input = e as unknown as { id?: unknown; outcome?: unknown; verdict?: unknown };
-    let answer: { deny: string } | { text: string } = { deny: TOOL_TEXT.noAnswer };
-    let removed: GodSpeedStickyItem | undefined;
-    let cleared: number[] = [];
-    try { cleared = (await rulingsLoad(st, $)).log.reset?.items ?? []; }
-    catch (error) { fault(st, $, 'warning', 'rulings-read-failed', 'tool.run', error, `god-speed: reading the rulings log failed, so a cleared item reads as unknown: ${message(error)}`); }
-    await stickyChange(st, $, (s) => {
-      const out = stickyRemove(s, { ...(e.agentId === undefined ? {} : { agentId: e.agentId }), id: input.id, outcome: input.outcome, verdict: input.verdict, cleared });
-      answer = out;
-      removed = 'deny' in out ? undefined : s.items.find((item) => item.id === input.id);
-      return { next: 'deny' in out ? s : out.next };
-    });
-    const settled = answer as { deny: string } | { text: string };
-    if ('deny' in settled) return refused(st, $, 'answer-refused', 'tool.run', settled.deny, { id: input.id, agentId: e.agentId });
-    const text = settled.text + await stickyRulingAnswer(st, $, removed as GodSpeedStickyItem | undefined, input, now);
-    plog(st, $, 'info', 'ruling-answered', text, 'tool.run', { sticky: input.id, verdict: input.verdict, outcome: input.outcome, by: 'model' });
-    return { result: text, content: [{ type: 'text', text }] };
-  }).catch(($, e, next) => toolFailed(st, $, ANSWER_TOOL, next.error, TOOL_TEXT.answerFailed));
+    plog(st, $, 'debug', 'board-allowed', `a ${e.tool} of the board ran without asking`, 'tool.check', { tool: e.tool });
+    return { decision: 'allow', reason: "the chat's own god-speed board" };
+  }).catch(($, e, next) => {
+    fault(st, $, 'warning', 'board-check-failed', 'tool.check', next.error, `god-speed: deciding on a ${e.tool} call failed, it asks as usual: ${message(next.error)}`);
+    return next(e);
+  });
 
   // A Skill call naming the law loads nothing: off, only the user turns it on; on, the law is already here.
   // Every other main-chat tool result carries a line owed mid-turn.
-  // A main-chat AskUserQuestion under god speed is refused: the fork is the model's to decide and log.
+  // A main-chat AskUserQuestion under god speed is refused: the fork is the model's to decide.
   on('tool.call', async ($, e, next) => {
     if (e.tool === 'Skill' && skillNamesGodSpeed(e.skill)) return refused(st, $, 'skill-refused', 'tool.call', skillRefusal(switchRead(await read($, SWITCH))), { agentId: e.agentId });
     if (e.tool === 'AskUserQuestion') {
@@ -772,23 +577,23 @@ export const register: Register = (on, config) => {
       if (deny !== null) return refused(st, $, 'question-refused', 'tool.call', deny, { questions: (e as { questions?: unknown }).questions });
     }
     const result = await next(e);
+    // Any loop's tool may have written the board, a shell command too.
+    await boardLook(st, $, 'tool.call');
     // A prompt typed over the turn is absorbed into it between tool results: settle it here, not at a turn start that may be an hour away.
     if (e.agentId === undefined) await heldSettle(st, $);
     if (e.agentId !== undefined || e.tool === OFF_LISTED || result.deny !== undefined || result.isError === true) return result;
     try {
       const before = switchRead(await read($, SWITCH));
-      const lines: string[] = notesTake(st);
-      const known = rulingsKnown(st);
-      const loggedSince = [...known.rulings, ...(known.reset?.rulings ?? [])].some((r) => before.since !== null && Date.parse(r.at) >= before.since);
-      if (before.isOn && !GOD_SPEED_TOOLS.includes(e.tool) && st.reminded !== before.since && !loggedSince) {
-        st.reminded = before.since;
-        lines.push(TOOL_TEXT.remind);
-      }
-      if (lineOwed(before)) {
+      const board = await boardAt(st, $), lines: string[] = [];
+      st.steps += 1;
+      if (lineOwed(before, board.path)) {
         const law = await lawText(st, $);
         const lawFound = lawLookNeeded(before) && await lawInContext(st, $, law, 'tool.call');
-        const sticky = stickyRead(await read($, STICKY));
-        lines.push(...(await change(st, $, (s) => owedLines(s, law, s.hasLaw ?? lawFound, sticky, rulingsKnown(st)))).lines);
+        lines.push(...(await change(st, $, (s) => owedLines(s, law, s.hasLaw ?? lawFound, board))).lines);
+      } else {
+        const now = await $.clock.now(), pace: BoardPace = { changedAt: st.seen?.board.kind === 'absent' ? null : st.seen?.changedAt ?? null, remindedAt: st.remindedAt, steps: st.steps };
+        const reminder = boardReminder(before, pace, now);
+        if (reminder !== null) { lines.push(reminder); st.remindedAt = now; st.steps = 0; }
       }
       if (lines.length > 0) plog(st, $, 'info', 'model-told', `${lines.length} line(s) added to a ${e.tool} result`, 'tool.call', { lines: lines.map((line) => line.split('\n')[0]!.slice(0, 160)), chars: lines.join('\n').length });
       if (lines.length > 0) return { ...result, context: [...(result.context ?? []), ...lines] };
@@ -812,11 +617,36 @@ export const register: Register = (on, config) => {
       }
       catch (error) { fault(st, $, 'error', 'compaction-unseen', 'classic.SessionStart', error, `god-speed: marking the compaction failed, the law may not come again: ${message(error)}`); }
     }
-    // The pane outlasts /clear, which starts the sticky empty, and a resume inside the process raises no session.start:
-    // each main-chat start fits the pane to the sticky it holds.
-    if (e.agent_id === undefined) await paneSync(st, $, 'classic.SessionStart');
+    // The pane outlasts /clear, whose new session has no board, and a resume inside the process raises no session.start:
+    // each main-chat start fits the pane to its own board, and has the file watched.
+    if (e.agent_id !== undefined) return next(e);
+    await boardLook(st, $, 'classic.SessionStart', true);
+    const result = await next(e);
+    return { ...result, watchPaths: [...(result.watchPaths ?? []), await boardPath(st, $)] };
+  }).catch(($, e, next) => {
+    fault(st, $, 'warning', 'board-unwatched', 'classic.SessionStart', next.error, `god-speed: watching the board failed, the pane follows the tool calls alone: ${message(next.error)}`);
+    return next(e);
+  });
+
+  // Whatever writes the board outside a tool call: a background command, a script, the user's own editor.
+  on('classic.FileChanged', async ($, e, next) => {
+    await boardLook(st, $, 'classic.FileChanged');
     return next(e);
   }).catch(($, e, next) => next(e));
+
+  // The user's own close holds until a later run changes the board; the plugin's and an unload's close say nothing.
+  on('ui.close', { id: PANE }, async ($, e, next) => {
+    const result = await next(e);
+    if (e.origin.kind === 'person') {
+      const now = await $.clock.now();
+      await change(st, $, (s) => ({ next: switchPaneClosed(s, now) }));
+      plog(st, $, 'info', 'pane-closed', "the user closed the board's pane", 'ui.close');
+    }
+    return result;
+  }).catch(($, e, next) => {
+    fault(st, $, 'warning', 'board-pane-failed', 'ui.close', next.error, `god-speed: noting that you closed the board's pane failed, it may open again: ${message(next.error)}`);
+    return next(e);
+  });
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) { await heldSettle(st, $); st.isWorking = true; tickerSync(st, $); }
@@ -824,19 +654,17 @@ export const register: Register = (on, config) => {
   });
 
   on('turn.complete', async ($, e, next) => {
-    if (e.agentId === undefined) { await heldSettle(st, $); st.isWorking = false; tickerSync(st, $); }
+    if (e.agentId === undefined) { await boardLook(st, $, 'turn.complete'); await heldSettle(st, $); st.isWorking = false; tickerSync(st, $); }
     return next(e);
   });
 
   on('session.end', async ($, e, next) => {
-    st.armed?.timer.cancel();
-    delete st.armed;
     st.timer?.cancel();
     st.timer = undefined;
     st.isWorking = false;
     if (st.options.stateFile !== '') await writeStateFile(st, $, { ...OFF, since: await $.clock.now() });
     st.fileSession = undefined;
-    plog(st, $, 'info', 'ended', 'the session ended', 'session.end', { reason: e.reason, isOn: st.isOn, rulings: rulingsKnown(st).rulings.length });
+    plog(st, $, 'info', 'ended', 'the session ended', 'session.end', { reason: e.reason, isOn: st.isOn, hasBoard: hasBoard(st) });
     await st.logWork;
     if (st.log !== undefined) await flushQueue($, st.log.queue);
     st.log = undefined;
@@ -846,25 +674,16 @@ export const register: Register = (on, config) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e);
     const s = switchRead(await read($, SWITCH));
-    // Loaded here too: a reloaded plugin draws before any start or tool call read the file.
-    let log = rulingsKnown(st);
-    try { log = (await rulingsLoad(st, $)).log; }
-    catch (error) { drawFailed(st, $, 'band counts', error); }
-    const waiting = waitingOf(log, stickyRead(await read($, STICKY)));
-    const isPaneShown = !s.isOn && waiting.needing + waiting.toReview > 0 && (await $.ui.panes()).some((pane) => pane.id === PANE && pane.isShown);
-    const layout = bandLayout(s, { columns: e.props.bodyColumns, now: await $.clock.now(), frame: await read($, FRAME), isWorking: e.props.isWorking, motion: st.options.motion, mode: st.options.band, ...waiting, isPaneShown });
+    const layout = bandLayout(s, { columns: e.props.bodyColumns, now: await $.clock.now(), frame: await read($, FRAME), isWorking: e.props.isWorking, motion: st.options.motion, mode: st.options.band });
     if (layout === null) return next(e);
     const { Box, Button, Text } = $.ui.resolve(e);
     const gap = e.props.maxRows >= 2 ? 1 : 0;
     if (layout.kind === 'off') {
       return (
         <Box flexDirection="row" marginTop={gap} paddingLeft={layout.indent}>
-          {layout.text === '' ? null : <Button key="god-speed-on" plain onPress={() => bandPress(st, $, 'on')}>
+          <Button key="god-speed-on" plain onPress={() => bandPress(st, $, 'on')}>
             <Text dimColor wrap="truncate">{layout.text}</Text>
-          </Button>}
-          {layout.waiting === '' ? null : <Button key="god-speed-pane" plain onPress={() => paneOpen(st, $, 'band')}>
-            <Text wrap="truncate"><Text dimColor>{layout.lead}</Text><Text bold color={st.options.color}>{layout.waiting}</Text><Text dimColor>{layout.hint}</Text></Text>
-          </Button>}
+          </Button>
         </Box>
       );
     }
@@ -875,20 +694,14 @@ export const register: Register = (on, config) => {
       ...layout.title.map((piece, i) => <Text key={`t${i}`} bold color={piece.lit ? fill : ink} backgroundColor={piece.lit ? ink : fill} wrap="truncate">{piece.text}</Text>),
       layout.cap ? <Text key="cap" color={fill}>{CAP}</Text> : null,
     ];
-    const facts = layout.facts.map((piece, i) => {
-      const fact = <Text key={`f${i}`} {...tone[piece.tone]} wrap="truncate">{piece.text}</Text>;
-      return piece.isPane === true ? <Button key={`god-speed-pane-${i}`} plain onPress={() => paneOpen(st, $, 'band')}>{fact}</Button> : fact;
-    });
-    // The model's outcome: the pill, pressed like the off row to turn god speed on again, then what waits on the user,
-    // pressed to open the pane. The pill is one run of Text, all a button holds, so it sits where it does while on.
+    const facts = layout.facts.map((piece, i) => <Text key={`f${i}`} {...tone[piece.tone]} wrap="truncate">{piece.text}</Text>);
+    // The model's outcome: the pill and its facts, pressed like the off row to turn god speed on again: one run of Text, all a button holds.
     if (layout.kind === 'outcome') {
-      const at = layout.facts.findIndex((piece) => piece.isPane === true), head = at < 0 ? facts.length : at;
       return (
         <Box flexDirection="row" marginTop={gap}>
           <Button key="god-speed-on" plain onPress={() => bandPress(st, $, 'on')}>
-            <Text wrap="truncate">{pill}{facts.slice(0, head)}</Text>
+            <Text wrap="truncate">{pill}{facts}</Text>
           </Button>
-          {facts.slice(head)}
         </Box>
       );
     }
@@ -905,33 +718,19 @@ export const register: Register = (on, config) => {
     return next(e);
   });
 
-  // The Sticky pane, and the three tools' calls in the transcript: trees worded in src/pane.ts and src/tool-row.ts.
+  // The board as Markdown, in the look of the model's own replies; a file it cannot show is one plain line.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const ui = $.ui.resolve(e), { Box, Text } = ui;
-    const sticky = stickyRead(await read($, STICKY));
-    // Loaded here too: a reloaded plugin draws before any start or tool call read the file.
-    const { log } = await rulingsLoad(st, $);
-    if (sticky.items.length === 0 && log.rulings.length === 0) return <Box><Text dimColor>Nothing on the sticky.</Text></Box>;
-    return drawn(st, $, ui as never, paneTree(sticky, log, { columns: e.props.bodyColumns, rows: e.props.scroll.bodyRows, now: await $.clock.now(), opened: st.opened, isResetArmed: st.armed !== undefined }), 'Sticky pane') as RenderElement;
+    const { Box, Markdown, Text } = $.ui.resolve(e);
+    // A reloaded plugin draws before any start or tool call looked at the file.
+    if (st.seen === undefined) await boardLook(st, $, 'ui.render');
+    if (st.seen === undefined) return <Box><Text wrap="wrap">The board could not be looked at; the plugin log says why.</Text></Box>;
+    const { board } = st.seen;
+    if (board.kind === 'absent') return <Box><Text dimColor>No board yet.</Text></Box>;
+    if (board.kind === 'fault') return <Box><Text wrap="wrap">{board.line}</Text></Box>;
+    return <Box flexDirection="column" width={e.props.bodyColumns}><Markdown text={board.text} /></Box>;
   }).catch(($, e, next) => {
-    drawFailed(st, $, 'Sticky pane', next.error);
-    return next(e);
-  });
-
-  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
-    const props = e.props as CallProps;
-    if (!GOD_SPEED_TOOLS.includes(props.tool)) return next(e);
-    const { log } = await rulingsLoad(st, $);
-    const tree = callRow(props, log, stickyRead(await read($, STICKY)), { columns: e.viewport?.columns ?? FALLBACK_COLUMNS, now: await $.clock.now(), opened: st.opened });
-    return tree === undefined ? next(e) : drawn(st, $, $.ui.resolve(e) as never, tree, 'tool row') as RenderElement;
-  }).catch(($, e, next) => {
-    drawFailed(st, $, 'tool row', next.error);
-    return next(e);
-  });
-
-  on('ui.render', { component: 'ToolResult' }, ($, e, next) => {
-    if (!GOD_SPEED_TOOLS.includes(e.props.tool) || !isResultDrawn(e.props as CallProps)) return next(e);
-    const { Box } = $.ui.resolve(e);
-    return <Box display="none" />;
+    drawFailed(st, $, 'board', next.error);
+    const { Box, Text } = $.ui.resolve(e);
+    return <Box><Text wrap="wrap">{`The board could not be drawn: ${message(next.error)}`}</Text></Box>;
   });
 };

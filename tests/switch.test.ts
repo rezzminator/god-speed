@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 const HELD_LINE = "The standalone god-speed skill is installed too: this plugin answers /god-speed in its place and keeps it out of the model's skill list.\nTyped mid-turn, /god-speed waits for the turn to end; the band's lift works at once. Remove that skill's folder to make /god-speed immediate.";
-import { agoText, commandRun, durationText, OFF, statusText, switchAnswered, switchCompacted, switchOff, switchOn, switchRead, toastText, toolLift, type GodSpeed } from '../plugins/god-speed/src/switch';
+import { agoText, commandRun, durationText, OFF, statusText, switchAnswered, switchCompacted, switchOff, switchOn, switchPaneClosed, switchRead, toastText, toolLift, type GodSpeed } from '../plugins/god-speed/src/switch';
 
 const T = 1_000_000;
-const ON: GodSpeed = { isOn: true, since: T, by: 'prompt', reason: null, status: null, isUnread: false, requests: 2, told: 'on', hasLaw: true, restate: false };
+const ON: GodSpeed = { isOn: true, since: T, by: 'prompt', reason: null, status: null, isUnread: false, requests: 2, told: 'on', hasLaw: true, restate: false, board: '/s/board.x.md', paneClosedAt: null };
 const ENDED: GodSpeed = { ...ON, isOn: false, since: T + 9, by: 'model', reason: 'all 12 tests pass', status: 'resolved', isUnread: true, told: 'off' };
 const BASE = { since: T, by: 'command', reason: null, requests: 2 } as const;
 
@@ -11,8 +11,10 @@ describe('switch', () => {
   it('reads a stored switch, and anything else as off', () => {
     expect(switchRead(ON)).toEqual(ON);
     expect(switchRead(ENDED)).toEqual(ENDED);
-    const { status: _status, isUnread: _isUnread, ...before } = ON;
-    expect(switchRead(before)).toEqual(ON);
+    const { status: _status, isUnread: _isUnread, board: _board, paneClosedAt: _paneClosedAt, ...before } = ON;
+    expect(switchRead(before)).toEqual({ ...ON, board: null });
+    expect(switchRead({ ...ON, paneClosedAt: 7 })).toEqual({ ...ON, paneClosedAt: 7 });
+    expect(switchRead({ ...ON, board: 7, paneClosedAt: 'x' })).toEqual({ ...ON, board: null });
     for (const bad of [undefined, null, 'on', { isOn: 'yes' }, { ...ON, by: 'agent' }, { ...ENDED, status: 'done' }, { ...ENDED, isUnread: 'yes' }, { ...ON, told: 'maybe' }, { ...ON, hasLaw: 'yes' }, { ...ON, restate: null }, { ...BASE, isOn: true, due: 'maybe' }, { ...BASE, isOn: true, due: null, told: 'on' }]) expect(switchRead(bad)).toEqual(OFF);
   });
 
@@ -24,17 +26,17 @@ describe('switch', () => {
     [false, T, null, 'off', false],
     [false, null, null, null, false],
   ] as const)('reads the old shape: on %s, since %s, due %j as told %j, restate %s', (isOn, since, due, told, restate) => {
-    expect(switchRead({ ...BASE, isOn, since, due })).toEqual({ ...BASE, isOn, since, status: null, isUnread: false, told, hasLaw: null, restate });
+    expect(switchRead({ ...BASE, isOn, since, due })).toEqual({ ...BASE, isOn, since, status: null, isUnread: false, told, hasLaw: null, restate, board: null, paneClosedAt: null });
   });
 
   it('turns on keeping what the model was told, and leaves an on switch as it is', () => {
-    expect(switchOn(OFF, 'band', T)).toEqual({ isOn: true, since: T, by: 'band', reason: null, status: null, isUnread: false, requests: 0, told: null, hasLaw: false, restate: false });
-    expect(switchOn({ ...ENDED, restate: true }, 'command', T + 20)).toEqual({ isOn: true, since: T + 20, by: 'command', reason: null, status: null, isUnread: false, requests: 0, told: 'off', hasLaw: true, restate: true });
+    expect(switchOn(OFF, 'band', T)).toEqual({ isOn: true, since: T, by: 'band', reason: null, status: null, isUnread: false, requests: 0, told: null, hasLaw: false, restate: false, board: null, paneClosedAt: null });
+    expect(switchOn({ ...ENDED, restate: true }, 'command', T + 20)).toEqual({ isOn: true, since: T + 20, by: 'command', reason: null, status: null, isUnread: false, requests: 0, told: 'off', hasLaw: true, restate: true, board: '/s/board.x.md', paneClosedAt: null });
     expect(switchOn(ON, 'command', T + 5)).toBe(ON);
   });
 
   it('turns off: a user lift keeps what the model was told, the model end is the telling and stays unread', () => {
-    expect(switchOff(ON, 'command', T + 1)).toEqual({ isOn: false, since: T + 1, by: 'command', reason: null, status: null, isUnread: false, requests: 2, told: 'on', hasLaw: true, restate: false });
+    expect(switchOff(ON, 'command', T + 1)).toEqual({ isOn: false, since: T + 1, by: 'command', reason: null, status: null, isUnread: false, requests: 2, told: 'on', hasLaw: true, restate: false, board: '/s/board.x.md', paneClosedAt: null });
     expect(switchOff({ ...ON, restate: true }, 'model', T + 9, 'all 12 tests pass', 'resolved')).toEqual(ENDED);
     expect(switchOff(OFF, 'band', T)).toBe(OFF);
   });
@@ -54,33 +56,32 @@ describe('switch', () => {
     expect(switchCompacted(s as GodSpeed)).toEqual(after);
   });
 
-  it('answers the model tool', () => {
-    expect(toolLift(ON, { agentId: 'a1', status: 'resolved', reason: 'x', now: T })).toEqual({ deny: 'Only the main chat may end god speed; report the reason to it instead.' });
-    for (const status of [undefined, 'done', 7]) expect(toolLift(ON, { status, reason: 'x', now: T })).toEqual({ deny: 'god_speed_off needs a status: resolved, blocked, lifted or not-an-order.' });
-    expect(toolLift(ON, { status: 'blocked', reason: '  ', now: T })).toEqual({ deny: 'god_speed_off needs a reason: the one line the user reads beside the status.' });
-    expect(toolLift(OFF, { status: 'lifted', reason: 'stop', now: T })).toEqual({ text: 'God speed is already off; nothing changed.', next: OFF });
-    const long = 'r'.repeat(201);
-    expect(toolLift(ON, { status: 'lifted', reason: long, now: T + 9 })).toEqual({ text: 'God speed is off. Ask the user at forks again.', next: { ...ENDED, reason: 'r'.repeat(200), status: 'lifted' } });
+  it('keeps when the user closed the pane, and leaves an unchanged value as it is', () => {
+    expect(switchPaneClosed(ON, 7)).toEqual({ ...ON, paneClosedAt: 7 });
+    expect(switchPaneClosed(ON, null)).toBe(ON);
   });
 
-  const LOGGED = { count: 1, lines: ['- R1 Port choice: Port 8080.', '- S2 · question: Which port? (meanwhile: 8080)'] };
-  const REPORT = 'God speed is off. Write the report now, leading with these rulings and pinned questions; from the next request on, ask the user at forks again.\n- R1 Port choice: Port 8080.\n- S2 · question: Which port? (meanwhile: 8080)';
-  const NO_RULINGS = 'No ruling logged since god speed went on: log each ruling you took with god_speed_ruling, a decision of one of its kinds, then end again; if you took none, end with noRulings true.';
-  const BARE = 'God speed is off. Write the report now; from the next request on, ask the user at forks again.';
+  const BOARD = { path: '/s/board.x.md', hasBoard: false };
+  it('answers the model tool', () => {
+    expect(toolLift(ON, { agentId: 'a1', status: 'resolved', reason: 'x', now: T }, BOARD)).toEqual({ deny: 'Only the main chat may end god speed; report the reason to it instead.' });
+    for (const status of [undefined, 'done', 7]) expect(toolLift(ON, { status, reason: 'x', now: T }, BOARD)).toEqual({ deny: 'god_speed_off needs a status: resolved, blocked, lifted or not-an-order.' });
+    expect(toolLift(ON, { status: 'blocked', reason: '  ', now: T }, BOARD)).toEqual({ deny: 'god_speed_off needs a reason: the one line the user reads beside the status.' });
+    expect(toolLift(OFF, { status: 'lifted', reason: 'stop', now: T }, BOARD)).toEqual({ text: 'God speed is already off; nothing changed.', next: OFF });
+    const long = 'r'.repeat(201);
+    expect(toolLift(ON, { status: 'lifted', reason: long, now: T + 9 }, BOARD)).toEqual({ text: 'God speed is off. Ask the user at forks again.', next: { ...ENDED, reason: 'r'.repeat(200), status: 'lifted' } });
+  });
+
+  const REPORT = 'God speed is off. Rewrite the board /s/board.x.md to its final state now: what is done, nothing still running. Then write the report, leading with the decisions and open questions on the board; from the next request on, ask the user at forks again.';
+  const LIFTED = 'God speed is off. Ask the user at forks again.';
   it.each([
-    ['resolved with a ruling', 'resolved', undefined, LOGGED, REPORT],
-    ['blocked with a ruling', 'blocked', undefined, LOGGED, REPORT],
-    ['resolved with no ruling', 'resolved', undefined, { count: 0, lines: [] }, null],
-    ['blocked with only an older pinned item', 'blocked', undefined, { count: 0, lines: ['- S2 · question: Which port? (meanwhile: 8080)'] }, null],
-    ['resolved with no ruling, noRulings "true" as a string', 'resolved', 'true', { count: 0, lines: [] }, null],
-    ['resolved with no ruling and noRulings', 'resolved', true, { count: 0, lines: [] }, BARE],
-    ['blocked, noRulings, an older pinned item', 'blocked', true, { count: 0, lines: ['- S2 · question: Which port? (meanwhile: 8080)'] }, 'God speed is off. Write the report now, leading with these rulings and pinned questions; from the next request on, ask the user at forks again.\n- S2 · question: Which port? (meanwhile: 8080)'],
-    ['lifted with no ruling', 'lifted', undefined, { count: 0, lines: [] }, 'God speed is off. Ask the user at forks again.'],
-    ['not-an-order with no ruling', 'not-an-order', undefined, { count: 0, lines: [] }, 'God speed is off. Ask the user at forks again.'],
-    ['resolved with the rulings log unread', 'resolved', undefined, null, `${BARE} The rulings log could not be read: lead the report with the rulings you logged in this run and the questions still pinned.`],
-    ['lifted with the rulings log unread', 'lifted', undefined, null, 'God speed is off. Ask the user at forks again.'],
-  ] as const)('the model ends it %s', (_name, status, noRulings, end, text) => {
-    expect(toolLift(ON, { status, reason: ' all 12 tests pass ', noRulings, now: T + 9 }, end)).toEqual(text === null ? { deny: NO_RULINGS } : { text, next: { ...ENDED, status } });
+    ['resolved', true, REPORT],
+    ['resolved', false, REPORT],
+    ['blocked', true, REPORT],
+    ['lifted', true, 'God speed is off. Rewrite the board /s/board.x.md once more, to where the work stops; then ask the user at forks again.'],
+    ['lifted', false, LIFTED],
+    ['not-an-order', true, LIFTED],
+  ] as const)('the model ends it %s, a board there %s', (status, hasBoard, text) => {
+    expect(toolLift(ON, { status, reason: ' all 12 tests pass ', now: T + 9 }, { ...BOARD, hasBoard })).toEqual({ text, next: { ...ENDED, status } });
   });
 
   it.each([
@@ -96,9 +97,10 @@ describe('switch', () => {
     ['status', ENDED, false, 'God speed is off: resolved 11m ago: all 12 tests pass', false],
     ['status', { ...ENDED, status: null }, false, 'God speed is off: lifted by the model 11m ago: all 12 tests pass', false],
     ['status', switchOff(ON, 'band', T + 9), false, 'God speed is off.', false],
-    ['maybe', OFF, true, 'Usage: /god-speed [on|off|status|decisions]; bare /god-speed toggles.', false],
+    ['board', ON, false, 'the board', true],
+    ['maybe', OFF, true, 'Usage: /god-speed [on|off|status|board]; bare /god-speed toggles.', false],
   ] as const)('/god-speed %j from %o (user %s)', (args, s, isUser, text, isOn) => {
-    const out = commandRun(s, args, isUser, T + 12 * 60_000);
+    const out = commandRun(s, args, isUser, T + 12 * 60_000, false, 'the board');
     expect([out.text, out.next.isOn]).toEqual([text, isOn]);
   });
 

@@ -4,6 +4,14 @@ Every release of god-speed. Versions follow [semantic versioning](https://semver
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** the decision log is gone, and the pane at the chat's right is now a board: one Markdown page the model rewrites with its ordinary file tools as the work moves, saying the goal, where the work stands, what is done, running and next, the decisions taken for you with how to reverse them, and what waits for your answer. The pane opens at the first content, shows each rewrite at once whoever makes it, and stays after god speed ends and after a resume.
+  - Removed: the tools `god_speed_ruling` and `god_speed_answer`; the `noRulings` option of `god_speed_off`; `/god-speed decisions`; the presses `keep`, `keep all`, `undo`, `answer` and `Reset`; the tools' rows in the transcript; the counts of waiting questions and decisions in the band.
+  - Migrate: answer or reverse a decision by saying so in chat; open the pane with `/god-speed board`; drop the two tool names and `noRulings` from any prompt, permission rule or hook that names them. `god_speed_off` ends a run without a logged decision. A script that read `rulings.{session}.jsonl` reads `board.{session}.md` in the same folder instead, which is prose with no fixed fields. Your old `rulings.*.jsonl` files are neither read nor deleted.
+- The main chat reads and writes its own board, and ends god speed, without a permission prompt, so an unattended run no longer stops there in Claude Code's default permission mode. Every other path and tool asks as before.
+- The law, 0.12.0, tells the model to keep the board and to lead its report with the decisions and questions on it.
+
 ### Fixed
 
 - A session that leaves while its start is still running no longer fails to offer the tools with `no session is bound`: they are offered at the next prompt.

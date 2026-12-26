@@ -1,8 +1,6 @@
-import type { GodSpeed, Who } from './switch';
+import type { BoardAt, GodSpeed, Who } from './switch';
 import { switchAnswered, switchOn } from './switch';
 import { phraseMatches } from './phrase';
-import { RULINGS_EMPTY, rulingLines, rulingMeanwhile, type RulingsLog } from './rulings';
-import { STICKY_EMPTY, stickyLines, type GodSpeedSticky } from './sticky';
 import { TOOL_TEXT } from './tools';
 
 // What the model reads about god speed, as context added to a main-chat prompt or tool result (never the system
@@ -36,9 +34,9 @@ function onOwed(s: GodSpeed): boolean {
   return s.isOn && (s.told !== 'on' || s.restate);
 }
 
-/** Whether the switch owes the model a line: on or off differs from what it was last told, or a compaction restates it. */
-export function lineOwed(s: GodSpeed): boolean {
-  return onOwed(s) || (!s.isOn && (s.told === 'on' || s.restate));
+/** Whether the switch owes the model a line: on or off differs from what it was last told, a compaction restates it, or the board stands at a path it was not told. */
+export function lineOwed(s: GodSpeed, board: string): boolean {
+  return onOwed(s) || (s.isOn && s.board !== board) || (!s.isOn && (s.told === 'on' || s.restate));
 }
 
 /** Whether wording the owed line needs the model's context read: an on line is owed and the law's presence is unknown. */
@@ -46,18 +44,24 @@ export function lawLookNeeded(s: GodSpeed): boolean {
   return onOwed(s) && s.hasLaw === null;
 }
 
+const BOARD_ALONE = 'your file tools on it ask no permission, a shell command on it stops on one while the user is away';
+
+/** Where the board is, told with every on line: nothing there yet to write, or an earlier page the model may no longer hold, which its file tool overwrites only once read. */
+export function boardLine(board: BoardAt): string {
+  return board.hasBoard
+    ? `The board is ${board.path}, as last written: read it, then keep it true, rewriting the whole file at each real change of state; ${BOARD_ALONE}.`
+    : `The board is ${board.path}, not there yet: write it before your first edit and rewrite the whole file at each real change of state; the user watches it beside the chat; ${BOARD_ALONE}.`;
+}
+
 /**
- * The line the switch owes the model, edge-triggered: the law only when it is not in the context (`lawInContext`, the
- * resolved `hasLaw`), one short line when it is, nothing when the model already knows. A restate after a compaction
- * also lists the open sticky items and the live rulings, so the model still knows what it pinned and decided; a chat
- * never told about the switch, which may have logged with god speed off, gets those lists alone.
+ * The lines the switch owes the model, edge-triggered: the law only when it is not in the context (`lawInContext`, the
+ * resolved `hasLaw`), one short line when it is, nothing when the model already knows. Every on line comes with the
+ * board's path, which comes alone when only the path moved (a forked chat, another state file).
  */
-export function owedLines(s: GodSpeed, law: string, lawInContext: boolean, sticky: GodSpeedSticky = STICKY_EMPTY, rulings: RulingsLog = RULINGS_EMPTY): { lines: string[]; next: GodSpeed } {
+export function owedLines(s: GodSpeed, law: string, lawInContext: boolean, board: BoardAt): { lines: string[]; next: GodSpeed } {
   const owed = switchOwedLines(s, law, lawInContext);
-  const isUntold = !s.isOn && s.told === null;
-  if (!s.restate || (owed.lines.length === 0 && !isUntold)) return owed;
-  const lines = [...owed.lines, ...stickyLines(sticky, (item) => rulingMeanwhile(rulings, item)), ...rulingLines(rulings, sticky)];
-  return { lines, next: { ...owed.next, restate: false } };
+  if (!s.isOn || (owed.lines.length === 0 && s.board === board.path)) return owed;
+  return { lines: [...owed.lines, boardLine(board)], next: { ...owed.next, board: board.path } };
 }
 
 function switchOwedLines(s: GodSpeed, law: string, lawInContext: boolean): { lines: string[]; next: GodSpeed } {
@@ -69,7 +73,8 @@ function switchOwedLines(s: GodSpeed, law: string, lawInContext: boolean): { lin
   }
   if (!s.isOn && s.told === 'on') return { lines: [liftLine(s)], next: { ...s, told: 'off', restate: false } };
   if (!s.isOn && s.told === 'off' && s.restate) return { lines: ['God speed is off. Ask the user at forks.'], next: { ...s, restate: false } };
-  return { lines: [], next: s };
+  // A chat never told of god speed owes nothing after a compaction either.
+  return { lines: [], next: s.restate ? { ...s, restate: false } : s };
 }
 
 /** A main-chat prompt's effect on the switch: the user's own typed prompt (`isUser`) holding the phrase turns it on, counts while on, and off reads the model's outcome. */
@@ -82,9 +87,9 @@ export function promptSwitch(s: GodSpeed, prompt: { text: string; isUser: boolea
 }
 
 /** A main-chat prompt: the switch after it, and the line it owes; `lawFound` stands for `hasLaw` when that is unknown. */
-export function promptContext(s: GodSpeed, prompt: { text: string; isUser: boolean; now: number }, patterns: readonly RegExp[], law: string, lawFound: boolean, sticky: GodSpeedSticky = STICKY_EMPTY, rulings: RulingsLog = RULINGS_EMPTY): { next: GodSpeed; context: string[] } {
+export function promptContext(s: GodSpeed, prompt: { text: string; isUser: boolean; now: number }, patterns: readonly RegExp[], law: string, lawFound: boolean, board: BoardAt): { next: GodSpeed; context: string[] } {
   const next = promptSwitch(s, prompt, patterns);
-  const owed = owedLines(next, law, next.hasLaw ?? lawFound, sticky, rulings);
+  const owed = owedLines(next, law, next.hasLaw ?? lawFound, board);
   return { next: owed.next, context: owed.lines };
 }
 
@@ -120,7 +125,7 @@ export function skillRefusal(s: GodSpeed): string {
     : 'Only the user turns god speed on: by typing the phrase, /god-speed on or the band above the prompt.';
 }
 
-/** A main-chat AskUserQuestion call under god speed is refused, its fork the model's to decide, and to log when it is a ruling; null lets it run. */
+/** A main-chat AskUserQuestion call under god speed is refused, its fork the model's to decide, and to put on the board when it changes what the user gets; null lets it run. */
 export function askRefusal(s: GodSpeed, agentId: string | undefined): string | null {
   return s.isOn && agentId === undefined ? TOOL_TEXT.ask : null;
 }
