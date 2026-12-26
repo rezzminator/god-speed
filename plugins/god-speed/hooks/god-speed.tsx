@@ -66,6 +66,8 @@ type State = {
   logFailed: boolean;
   /** Another owner holds `/god-speed` (src/command.ts); this plugin still answers it. */
   isHeld: boolean;
+  /** A registration refused because no session was bound yet: tried again at the next typed prompt. */
+  isUnbound: boolean;
   rulings?: Rulings;
   /** A user prompt typed over a running turn, its effect on the switch waiting for the transcript to say it was delivered; `told`: the reset it carries. */
   held?: { text: string; at: number; told?: Cleared };
@@ -527,6 +529,7 @@ async function commandRegisterTry(st: State, $: EngineInterface): Promise<void> 
     await $.command.register(COMMAND_SPEC);
     return;
   } catch (error) {
+    if (isUnbound(error)) { st.isUnbound = true; return; }
     let holder;
     try {
       holder = commandHolder(await $.command.list(), $.plugin.name);
@@ -541,6 +544,22 @@ async function commandRegisterTry(st: State, $: EngineInterface): Promise<void> 
     st.isHeld = true;
     plog(st, $, 'info', 'command-name-held', `god-speed: /god-speed is held by a ${holder.source} command; this plugin answers it in its place`, 'commandRegisterTry', { source: holder.source, ...(holder.plugin === undefined ? {} : { plugin: holder.plugin }) });
   }
+}
+
+/** Claude Code takes no `$.tool` or `$.command` call before its session is bound, nor once the chat is leaving. */
+const isUnbound = (error: unknown): boolean => message(error).includes('no session is bound');
+
+/** Registers the tools and /god-speed; where no session is bound, says so and leaves `st.isUnbound` for the next prompt. */
+async function offer(st: State, $: EngineInterface): Promise<void> {
+  st.isUnbound = false;
+  try {
+    for (const tool of TOOLS) await $.tool.register(tool);
+    await commandRegister(st, $);
+  } catch (error) {
+    if (!isUnbound(error)) throw error;
+    st.isUnbound = true;
+  }
+  if (st.isUnbound) plog(st, $, 'info', 'session-unbound', 'no session is bound yet (the chat is starting or leaving): the tools and /god-speed are registered at the next prompt', 'offer');
 }
 
 /** A tool call the plugin answered with a refusal: its row, and the refusal. */
@@ -579,13 +598,12 @@ function drawFailed(st: State, $: EngineInterface, part: string, error: unknown)
 const isUserOrigin = (kind: string): boolean => kind === 'composer' || kind === 'bridge';
 
 export const register: Register = (on, config) => {
-  const st: State = { options: resolveOptions({}), isWorking: false, isOn: false, logWork: Promise.resolve(), logFailed: false, isHeld: false, opened: new Set(), drawFailures: new Set(), notes: [] };
+  const st: State = { options: resolveOptions({}), isWorking: false, isOn: false, logWork: Promise.resolve(), logFailed: false, isHeld: false, isUnbound: false, opened: new Set(), drawFailures: new Set(), notes: [] };
 
   on('session.start', async ($, e, next) => {
     try {
       await loadOptions(st, $, config);
-      for (const tool of TOOLS) await $.tool.register(tool);
-      await commandRegister(st, $);
+      await offer(st, $);
       await paneSync(st, $, 'session.start');
       const s = switchRead(await read($, SWITCH));
       st.isOn = s.isOn;
@@ -604,6 +622,9 @@ export const register: Register = (on, config) => {
     // `/god-speed …` already decided at command.run; its line names the phrase and must not turn god speed on.
     if (e.command?.name === COMMAND) return next(e);
     try {
+      // A typed prompt proves a bound session: what the start could not register is registered before the turn lists its tools.
+      // A registration that fails here is its own fault: the prompt is still read.
+      if (st.isUnbound) await offer(st, $).catch((error: unknown) => fault(st, $, 'error', 'registration-failed', 'prompt.submit', error, `god-speed: registering failed, god speed may be unavailable: ${message(error)}`));
       await heldSettle(st, $);
       const law = await lawText(st, $);
       const now = await $.clock.now();

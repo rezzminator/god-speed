@@ -69,7 +69,9 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never;
   });
   // `isNameless`: the session id cannot be read, so nothing kept per session can.
-  const session = { isNameless: false };
+  // `isUnbound`: Claude Code has no session bound, as at a start not yet mounted or a chat leaving.
+  const session = { isNameless: false, isUnbound: false, isRefusing: false };
+  const unbound = { deny: 'no session is bound in this process' };
   on('session.id', async () => (session.isNameless ? { deny: 'no session' } : { value: 'sess-1' }) as never);
   on('session.info', async () => ({ value: { transcriptPath: TRANSCRIPT } }) as never);
   on('ui.toast', async (_$, e) => { toasts.push(e.text ?? ''); return { value: undefined } as never; });
@@ -89,13 +91,14 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   on('prompt.fill', async (_$, e) => { if (box.isTaking) box.draft = e.mode === 'append' ? box.draft + e.text : e.text; return { isFilled: box.isTaking } as never; });
   on('ui.invalidate', async (_$, e) => { invalidated.push(e.event); return { value: undefined } as never; });
   on('ui.log', async (_$, e) => { if (e.to !== 'debug') screen.push(e.text); return { value: undefined } as never; });
-  on('tool.register', async (_$, e) => { tools.push(e.name); specs.push(e); return { value: { tool: `mcp__god-speed__${e.name}` } } as never; });
+  on('tool.register', async (_$, e) => { if (session.isUnbound) return unbound as never; if (session.isRefusing) return { deny: 'tool name taken' } as never; tools.push(e.name); specs.push(e); return { value: { tool: `mcp__god-speed__${e.name}` } } as never; });
   on('command.register', async (_$, e) => {
+    if (session.isUnbound) return unbound as never;
     registered.push(e.name);
     if (held !== undefined) return { deny: `"/${e.name}" refused: it is the user's /${e.name}` } as never;
     return { value: { command: e.name } } as never;
   });
-  on('command.list', async () => ({ value: [...(held ?? [])] }) as never);
+  on('command.list', async () => (session.isUnbound ? unbound : { value: [...(held ?? [])] }) as never);
   on('command.describe', async (_$, e) => ({ description: e.description, ...(e.argumentHint === undefined ? {} : { argumentHint: e.argumentHint }), isHidden: e.isHidden }));
   on('prompt.attachment', async (_$, e) => ({ text: e.text }));
   on('session.start', async (_$, e) => ({ cwd: e.cwd }));
@@ -228,6 +231,32 @@ describe('god speed', () => {
     expect(w.screen).toEqual([]);
     const held = { level: 'info', event: 'command-name-held', detail: { source: 'user' } }, started = { level: 'info', event: 'started', detail: { isOn: false, rulings: 0, band: 'on', isHeld: true } };
     expect(w.rows).toEqual([held, started, held, started, { level: 'info', event: 'ended', detail: { reason: 'other', isOn: false, rulings: 0 } }]);
+  });
+
+  test('a start with no session bound registers nothing and says so once, and the next prompt registers the tools and the command', async ($, on) => {
+    const w = world(on);
+    w.session.isUnbound = true;
+    await start($);
+    expect([w.tools, w.registered, w.screen]).toEqual([[], [], []]);
+    w.session.isUnbound = false;
+    await say($, 'hello');
+    await say($, 'again');
+    expect(w.tools).toEqual(['god_speed_off', 'god_speed_ruling', 'god_speed_answer']);
+    expect(w.registered).toEqual(['god-speed']);
+    await end($);
+    expect(w.rows.map((r) => [r.level, r.event])).toEqual([['info', 'session-unbound'], ['info', 'started'], ['info', 'ended']]);
+  });
+
+  test('a registration that fails at the next prompt is its own fault, and the prompt is still read', async ($, on) => {
+    const w = world(on);
+    w.session.isUnbound = true;
+    await start($);
+    w.session.isUnbound = false;
+    w.session.isRefusing = true;
+    await say($, 'god speed');
+    expect(w.toasts).toEqual(['⚡ God speed on, turned on by you']);
+    await end($);
+    expect(w.rows.filter((r) => r.level === 'error').map((r) => r.event)).toEqual(['registration-failed']);
   });
 
   test('a register failure no other owner explains is an error on screen, and the start still completes', async ($, on) => {

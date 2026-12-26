@@ -2,6 +2,12 @@
 
 Every release of god-speed. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `god-speed--v<version>`, with a GitHub release carrying the section below.
 
+## [Unreleased]
+
+### Fixed
+
+- A session that leaves while its start is still running no longer fails to offer the tools with `no session is bound`: they are offered at the next prompt.
+
 ## [1.3.0] — 2026-12-24
 
 ### Added
