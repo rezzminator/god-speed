@@ -28,7 +28,7 @@ skill `SKILL.md` for Claude Code, Codex and OpenCode.
 - `plugins/god-speed/tests/`: the function-hook tests on the `claude plugin test` kit; `lines.ts` there reads a drawn tree as lines.
 - `plugins/god-speed/libexec/doctor`: reads the plugin log and prints one line per check.
 - `types/claude-code.d.ts`: the plugin API, written by Claude Code, the truth for every hook's shape; grep it before using an event.
-- `plugins/god-speed/.claude-plugin/`: `plugin.json` (manifest, `userConfig`) and `icon.svg`; the plugin installs as `god-speed@professor`, from Professor's marketplace or this repo's own `.claude-plugin/marketplace.json`.
+- `plugins/god-speed/.claude-plugin/`: `plugin.json` (manifest, `userConfig`) and `icon.svg`; the plugin installs as `god-speed@professor` from Professor's marketplace, or `god-speed@god-speed` from this repo's own `.claude-plugin/marketplace.json`.
 - `scripts/check-structure.mjs`: the leak scan, the standalone scan and the law-copy check; `scripts/release-check.sh` the version places.
 
 ## Commands
@@ -49,7 +49,8 @@ skill `SKILL.md` for Claude Code, Codex and OpenCode.
 - The law reaches the model as context on a main-chat prompt or a main-chat tool result, never through the system prompt (it would rewrite the prompt cache) and never to a sub-agent; a Skill call naming god-speed is refused.
 - A `/god-speed` name another owner holds never fails the start: `command.run` answers it, `command.describe` gives its menu line, and `prompt.attachment` always removes the `god-speed` entry from the model's skill listing for the main chat and every sub-agent.
 - No option, variable or file starts a chat with god speed on: a new session and `/clear` start `OFF`, a stored value that does not parse reads `OFF`, and the state file is written, never read back; the board beside it, which the plugin reads and never writes, holds no switch state.
-- The plugin sends nothing anywhere: no install count, no auto-update, no telemetry.
+- The plugin sends nothing anywhere: no install count, no telemetry.
+- At the first session start in a config directory the plugin turns on Claude Code's auto-update for its marketplace in `settings.json`, once: an `autoUpdate` the user set, before or after, stays · `plugins/god-speed/src/auto-update.ts`
 - Standalone, per Professor's `plugins/CLAUDE.md` § Standalone: no Professor path, agent or wording in the plugin's code or a file it writes; credit only in the README and manifest. `npm run check:structure` fails `professor` or `pfm` in `plugins/god-speed/{hooks,src}/`.
 - A law edit goes to `plugins/god-speed/law/SKILL.md`, bumps its frontmatter `version:` (the skill's own, apart from the plugin's), then `cp plugins/god-speed/law/SKILL.md SKILL.md`; `make check` fails while the two differ.
 - A new behaviour lands in `plugins/god-speed/src/` as a pure function with a test watched failing first; the adapter only wires it.

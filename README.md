@@ -75,20 +75,16 @@ The skill lives in the model's context: you cannot see whether it is on, and the
 ### Install the plugin
 
 ```sh
-# 1. Turn on function hooks
-export CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1
-
-# 2. Install
-claude plugin marketplace add rezzminator/professor
-claude plugin install god-speed@professor
+claude plugin install god-speed --marketplace rezzminator/professor
 ```
 
-`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS` also works in the `env` block of `settings.json`. The plugin adds no second skill; if you cloned the standalone skill, see [Beside the standalone skill](#beside-the-standalone-skill).
+Or inside Claude Code: `/plugin install god-speed --marketplace rezzminator/professor`. Then start a new chat, or type `/reload-plugins`. It keeps itself up to date.
 
-> **Early access.** This plugin is built on Claude Code's function hooks,
-> an early-access surface that may change between releases. It is tested on
-> Claude Code 2.1.340, the version CI pins: `CLAUDE_CODE_VERSION` in
-> [`.github/workflows/ci.yml`](./.github/workflows/ci.yml).
+- Needs Claude Code 2.1.328 or later.
+- Update by hand: `claude plugin update god-speed@professor`. Remove: `claude plugin uninstall god-speed@professor`.
+- Sends nothing.
+
+The plugin adds no second skill; if you cloned the standalone skill, see [Beside the standalone skill](#beside-the-standalone-skill).
 
 ### Beside the standalone skill
 
@@ -113,7 +109,7 @@ Set them in `/plugin` → god-speed → options, or with the environment variabl
 | `statusLine` | `GOD_SPEED_STATUS_LINE` | off | On: a status entry reading god speed on or off, beside the band. Claude Code draws its own `⚠` before every plugin's status entry. |
 | `stateFile` | `GOD_SPEED_STATE_FILE` | `~/.local/state/god-speed/state.json` | One JSON line per session for other status lines, the session id inserted before the extension (`state.{session}.json`): `{"version":1,"state":"on","since":"…","by":"prompt","status":null,"reason":null}`. `status` and `reason` are the model's outcome when it ended god speed. Rewritten on each change and never read back. Empty: no such file. The board stands in the same folder. |
 
-A blank variable counts as unset; a value it cannot read is named in a warning and the default applies. No option, variable or file can start a chat with god speed on. The plugin sends nothing anywhere: no install count, no auto-update, no telemetry.
+A blank variable counts as unset; a value it cannot read is named in a warning and the default applies. No option, variable or file can start a chat with god speed on. The plugin sends nothing anywhere: no install count, no telemetry.
 
 ## Install the skill
 
@@ -193,7 +189,22 @@ The log records everything the plugin does: god speed on and off, each change of
 `.1` (five generations kept). `plugins/god-speed/libexec/doctor` reads them, prints one line per check and names a fix for every error and warning event. A failing
 log never changes the switch.
 
+## For agents
+
+- Install: `claude plugin install god-speed --marketplace rezzminator/professor`. It ends with `✔ Successfully installed plugin: god-speed@professor (scope: user)`. Every option is optional.
+- Version: `claude --version` must print 2.1.328 or later; `claude update` fixes an older one.
+- Runs: a module inside Claude Code, with short `/bin/sh` commands for its files. Nothing of it keeps running once the chat ends.
+- Writes: `~/.local/state/god-speed/` (logs, one state file and one decision log per session). Once, in `~/.claude/settings.json`, it turns on Claude Code's auto-update for the marketplace it came from (with `FORCE_AUTOUPDATE_PLUGINS=1` when Claude Code's own updater is off; switch it off in `/plugin` → Marketplaces).
+- Sends: nothing.
+- Check: `claude plugin list` shows `god-speed@professor` with `Status: ✔ enabled`; `/god-speed status` in a chat answers whether god speed is on.
+- Remove: `claude plugin uninstall god-speed@professor`. `~/.local/state/god-speed/` stays until you delete it.
+- `Cannot add marketplace "professor"` or `Marketplace "professor" is already added from a different source`: another repository was added under that name. `claude plugin marketplace remove professor` removes it, its plugins and their saved options; then run the install command again for each plugin.
+
 ## Development
+
+It is tested on
+Claude Code 2.1.340, the version CI pins: `CLAUDE_CODE_VERSION` in
+[`.github/workflows/ci.yml`](./.github/workflows/ci.yml).
 
 ```sh
 npm install

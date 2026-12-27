@@ -1,5 +1,6 @@
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, Register, Timer } from 'claude-code';
+import { autoUpdateStart, type AutoUpdateIo } from '../src/auto-update';
 import { bandLayout, CAP, LIFT_LABEL } from '../src/band';
 import { boardCallNamed, boardFilePath, BOARD_MAX_BYTES, BOARD_UNDRAWN, boardOversized, boardPaneAllowed, boardReminder, boardText, boardUnreadable, boardWriteRefused, type Board, type BoardPace } from '../src/board';
 import { inkOn } from '../src/color';
@@ -451,10 +452,21 @@ async function boardAt(st: State, $: EngineInterface): Promise<BoardAt> { return
 
 const isUserOrigin = (kind: string): boolean => kind === 'composer' || kind === 'bridge';
 
+// The marketplace auto-update's engine, built here so no `$` crosses an import; $.env.get takes only a literal name.
+function autoUpdateIo($: EngineInterface): AutoUpdateIo {
+  return {
+    env: { xdgStateHome: () => $.env.get('XDG_STATE_HOME'), home: () => $.env.get('HOME'), configDir: () => $.env.get('CLAUDE_CONFIG_DIR'), disableAutoupdater: () => $.env.get('DISABLE_AUTOUPDATER') },
+    exists: (path) => $.fs.exists(path),
+    read: (path) => $.fs.read(path),
+    run: (argv, timeoutMs, stdin) => $.process.run(argv, stdin === undefined ? { timeoutMs } : { timeoutMs, stdin }),
+  };
+}
+
 export const register: Register = (on, config) => {
   const st: State = { options: resolveOptions({}), isWorking: false, isOn: false, logWork: Promise.resolve(), logFailed: false, isHeld: false, isUnbound: false, faultsSaid: new Set(), boardWork: Promise.resolve(), remindedAt: null, steps: 0, sinceChange: 0, unanswered: 0, turnAt: null };
 
   on('session.start', async ($, e, next) => {
+    autoUpdateStart(autoUpdateIo($), (level, event, msg, where, detail) => plog(st, $, level, event, msg, where, detail));
     try {
       await loadOptions(st, $, config);
       await offer(st, $);

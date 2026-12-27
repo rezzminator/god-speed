@@ -34,6 +34,7 @@ compaction-unseen|FAIL|run /god-speed off, then on, to send the law again
 draw-failed|WARN|read the named cause; /reload-plugins draws it again
 law-look-failed|WARN|the law was sent in full instead of a short line; read the named cause
 log-capped|WARN|lower the row rate; the writer moved the full file aside
+marketplace-auto-update-failed|WARN|read the named cause; the next session start tries again
 owed-line-failed|WARN|the model missed one god speed line; the next prompt carries it
 plugin-log-rows-dropped|FAIL|make the plugin log folder writable and clear a stale lock
 prompt-failed|FAIL|read the named cause; god speed kept its state, use /god-speed status

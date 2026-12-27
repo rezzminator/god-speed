@@ -1,0 +1,7 @@
+# god-speed
+
+> A skill for Claude Code, Codex and OpenCode, and a Claude Code plugin that makes it a switch: the agent never stops to ask, works to the end and reports every decision.
+
+- [For agents](README.md#for-agents): the install command, the oldest Claude Code it runs on, what it runs, writes and sends, how to check it loaded, how to remove it
+- [README](README.md): everything it does, and every option
+- [Changelog](CHANGELOG.md)
