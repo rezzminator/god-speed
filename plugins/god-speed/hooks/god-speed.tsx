@@ -1,31 +1,34 @@
 import { atom, read, update } from 'claude-code';
-import type { EngineInterface, Register, Timer } from 'claude-code';
+import type { EngineInterface, Register, RenderElement, Timer } from 'claude-code';
 import { autoUpdateStart, type AutoUpdateIo } from '../src/auto-update';
-import { bandLayout, CAP, LIFT_LABEL } from '../src/band';
+import { bandLayout, CAP, LIFT_LABEL, needsLayout, NEEDS_TITLE } from '../src/band';
 import { boardCallNamed, boardFilePath, BOARD_MAX_BYTES, BOARD_UNDRAWN, boardOversized, boardPaneAllowed, boardReminder, boardText, boardUnreadable, boardWriteRefused, type Board, type BoardPace } from '../src/board';
 import { inkOn } from '../src/color';
 import { COMMAND_SPEC, commandHolder } from '../src/command';
 import { askRefusal, lawBody, lawLookNeeded, lawNeedle, lineOwed, messagesHoldText, owedLines, promptContext, promptSwitch, skillNamesGodSpeed, skillRefusal } from '../src/context';
+import { linesLogged, needsCall, needsUnread, needToast, type Need } from '../src/needs';
 import { DEFAULT_STATE_FILE, resolveOptions, type Options } from '../src/options';
 import { skillListingWithout } from '../src/skill-listing';
 import { levelRow, onScreen, pluginLogDir, PluginLogQueue, type FlushResult, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
 import { stateFileLine, stateFilePath } from '../src/state-file';
 import { commandRun, commandVerb, OFF, statusEntry, switchCompacted, switchOff, switchOn, switchPaneClosed, switchRead, toastText, toolLift, type BoardAt, type GodSpeed } from '../src/switch';
-import { OFF_TOOL, TOOL_TEXT, TOOLS } from '../src/tools';
+import { NEED_TOOL, OFF_TOOL, TOOL_TEXT, TOOLS } from '../src/tools';
 import { VERSION } from '../src/version';
 import { queueFate } from '../src/withdrawn';
 
 // Thin adapter: every decision lives in src/. The switch is one $.state value kept with the transcript, so a resume
 // and a compaction bring it back and a new session or /clear starts off. Only the user's typed prompt, the user's
 // /god-speed and the user's press on the band turn it on; the model's god_speed_off turns it off, with the outcome the band shows.
-// The tool (src/tools.ts) is offered to the main chat from its first request whatever the switch says, so the offer
-// never changes mid-chat; a call the switch does not allow is refused at run.
+// The tools (src/tools.ts) are offered to the main chat from its first request whatever the switch says, so the offer
+// never changes mid-chat; a call the switch does not allow is refused at run. god_speed_need (src/needs.ts) works on
+// or off: its list is kept in the switch and drawn as a block over the band.
 // The board (src/board.ts) is a file the model writes with its own file tools and this module only reads: looked at
 // after every tool result of any loop, at each start and turn end, and whenever Claude Code's file watcher sees it
 // change, so the pane redraws whoever wrote it. The main chat's Read, Write and Edit of that one path ask nobody.
 // Every event of the switch, the board and the pane is a row of the plugin log, a refusal too.
 
 const OFF_LISTED = `mcp__god-speed__${OFF_TOOL}` as const;
+const NEED_LISTED = `mcp__god-speed__${NEED_TOOL}` as const;
 const PANE = 'board';
 const PANE_TITLE = 'Board';
 const COMMAND = COMMAND_SPEC.name;
@@ -360,6 +363,19 @@ async function boardIsLink($: EngineInterface, path: string): Promise<boolean> {
   catch { return $.fs.exists(path); }
 }
 
+/** One toast and one native notification for each need not shown before: the notification is the terminal's own signal. */
+async function needsAnnounce(st: State, $: EngineInterface, fresh: readonly Need[]): Promise<void> {
+  for (const need of fresh) {
+    $.ui.toast(needToast(need));
+    try {
+      const sent = await $.ui.notify(need.need, { title: NEEDS_TITLE });
+      if (!sent.isSent) plog(st, $, 'info', 'need-unnotified', 'no native notification was sent', 'needsAnnounce', { reason: sent.reason });
+    } catch (error) {
+      fault(st, $, 'warning', 'need-notify-failed', 'needsAnnounce', error, `god-speed: the notification of a need failed, it shows above the prompt all the same: ${message(error)}`);
+    }
+  }
+}
+
 /** A press on the band: only the person presses, so it may turn god speed on as well as off. */
 async function bandPress(st: State, $: EngineInterface, to: 'on' | 'off'): Promise<void> {
   try {
@@ -471,7 +487,8 @@ export const register: Register = (on, config) => {
       await loadOptions(st, $, config);
       await offer(st, $);
       await boardLook(st, $, 'session.start', true);
-      const s = switchRead(await read($, SWITCH));
+      const stored = await read($, SWITCH), s = switchRead(stored), unread = needsUnread(stored);
+      if (unread > 0) plog(st, $, 'warning', 'needs-unread', `${unread} stored need(s) could not be read and are not shown`, 'session.start', { unread });
       st.isOn = s.isOn;
       if (st.options.statusLine) $.ui.status(statusEntry(s));
       await writeStateFile(st, $, s);
@@ -502,7 +519,7 @@ export const register: Register = (on, config) => {
         st.held = { text: e.text, at: now };
         plog(st, $, 'debug', 'prompt-held', 'a prompt typed over a running turn waits to be taken in', 'prompt.submit');
       }
-      const prompt = { text: e.text, isUser: isUser && !isQueued, now };
+      const prompt = { text: e.text, isUser: isUser && !isQueued, isTyped: isUser, now };
       const lawFound = lawLookNeeded(promptSwitch(switchRead(await read($, SWITCH)), prompt, st.options.patterns)) && await lawInContext(st, $, law, 'prompt.submit');
       await boardLook(st, $, 'prompt.submit');
       const board = await boardAt(st, $);
@@ -510,7 +527,7 @@ export const register: Register = (on, config) => {
       if (st.options.stateFile !== '' && st.fileSession !== (await $.session.id())) await writeStateFile(st, $, out.next);
       const context = out.context;
       if (isUser && out.next.isOn) plog(st, $, 'debug', 'request', `request ${out.next.requests} under god speed`, 'prompt.submit', { requests: out.next.requests });
-      if (context.length > 0) plog(st, $, 'info', 'model-told', `${context.length} line(s) added to a prompt`, 'prompt.submit', { lines: context.map((line) => line.split('\n')[0]!.slice(0, 160)), chars: context.join('\n').length });
+      if (context.length > 0) plog(st, $, 'info', 'model-told', `${context.length} line(s) added to a prompt`, 'prompt.submit', { lines: linesLogged(context), chars: context.join('\n').length });
       if (context.length > 0) return next({ ...e, context: [...(e.context ?? []), ...context] });
     } catch (error) {
       fault(st, $, 'error', 'prompt-failed', 'prompt.submit', error, `god-speed: reading the prompt failed, god speed is unchanged: ${message(error)}`);
@@ -543,8 +560,8 @@ export const register: Register = (on, config) => {
     return next(e);
   });
 
-  // The tool is offered to the main chat whatever the switch says, never to a sub-agent; tool.run refuses one that
-  // calls it anyway. The answer reads nothing that changes, so the offer made at a loop's first request holds.
+  // Both tools are offered to the main chat whatever the switch says, never to a sub-agent; tool.run refuses one that
+  // calls either anyway. The answer reads nothing that changes, so the offer made at a loop's first request holds.
   on('tool.offer', { tool: /^mcp__god-speed__/ }, ($, e, next) => (e.agentId !== undefined ? { isOffered: false } : next(e)))
     .catch(($, e, next) => (e.agentId !== undefined ? { isOffered: false } : next(e)));
 
@@ -564,14 +581,30 @@ export const register: Register = (on, config) => {
     return { result: settled.text, content: [{ type: 'text', text: settled.text }] };
   }).catch(($, e, next) => toolFailed(st, $, OFF_TOOL, next.error, TOOL_TEXT.offFailed));
 
-  // The main chat's file tools on the board and its own end of god speed ask nobody: the user is away. Only an ask of the
+  on('tool.run', { tool: NEED_LISTED }, async ($, e) => {
+    const input = e as unknown as { needs?: unknown };
+    let answer: ReturnType<typeof needsCall> = { deny: TOOL_TEXT.noAnswer };
+    await change(st, $, (s) => {
+      const out = needsCall(s, { ...(e.agentId === undefined ? {} : { agentId: e.agentId }), needs: input.needs });
+      answer = out;
+      return { next: 'deny' in out ? s : out.next };
+    });
+    const settled = answer as ReturnType<typeof needsCall>;
+    if ('deny' in settled) return refused(st, $, 'need-refused', 'tool.run', settled.deny, { agentId: e.agentId });
+    plog(st, $, 'info', 'needs', `${settled.next.needs.length} need(s) shown`, 'tool.run', { shown: settled.next.needs.length, fresh: settled.fresh.length });
+    await needsAnnounce(st, $, settled.fresh);
+    return { result: settled.text, content: [{ type: 'text', text: settled.text }] };
+  }).catch(($, e, next) => toolFailed(st, $, NEED_TOOL, next.error, TOOL_TEXT.needFailed));
+
+  // The main chat's file tools on the board, its own end of god speed and its list of needs ask nobody: the user is away. Only an ask of the
   // mode's own is answered; a rule or setting of the user's, another hook's ask, an organization's ceiling and every
   // refusal stand, and so does the ask where the board's name is a link.
-  on('tool.check', { tool: /^(Read|Write|Edit|mcp__god-speed__god_speed_off)$/ }, async ($, e, next) => {
+  on('tool.check', { tool: /^(Read|Write|Edit|mcp__god-speed__god_speed_(off|need))$/ }, async ($, e, next) => {
     const verdict = await next(e);
     if (verdict.decision !== 'ask' || verdict.rule !== undefined || verdict.hook !== undefined || verdict.plugin !== undefined
       || verdict.setting !== undefined || (verdict.ceiling !== undefined && verdict.ceiling !== 'allow')) return verdict;
     if (e.tool === OFF_LISTED) return e.agentId === undefined ? { decision: 'allow', reason: 'it only ends god speed' } : verdict;
+    if (e.tool === NEED_LISTED) return e.agentId === undefined ? { decision: 'allow', reason: 'it only shows the user what is needed from them' } : verdict;
     const path = await boardPath(st, $);
     if (!boardCallNamed(e, path)) return verdict;
     if (await boardIsLink($, path)) {
@@ -621,7 +654,7 @@ export const register: Register = (on, config) => {
         const reminder = boardReminder(before, pace, now);
         if (reminder !== null) { lines.push(reminder); st.remindedAt = now; st.steps = 0; st.unanswered += 1; }
       }
-      if (lines.length > 0) plog(st, $, 'info', 'model-told', `${lines.length} line(s) added to a ${e.tool} result`, 'tool.call', { lines: lines.map((line) => line.split('\n')[0]!.slice(0, 160)), chars: lines.join('\n').length });
+      if (lines.length > 0) plog(st, $, 'info', 'model-told', `${lines.length} line(s) added to a ${e.tool} result`, 'tool.call', { lines: linesLogged(lines), chars: lines.join('\n').length });
       if (lines.length > 0) return { ...result, context: [...(result.context ?? []), ...lines] };
     } catch (error) {
       fault(st, $, 'warning', 'owed-line-failed', 'tool.call', error, `god-speed: adding the owed line to the tool result failed: ${message(error)}`);
@@ -702,12 +735,20 @@ export const register: Register = (on, config) => {
     if (e.props.hasSurvey) return next(e);
     const s = switchRead(await read($, SWITCH));
     const layout = bandLayout(s, { columns: e.props.bodyColumns, now: await $.clock.now(), frame: await read($, FRAME), isWorking: e.props.isWorking, motion: st.options.motion, mode: st.options.band });
-    if (layout === null) return next(e);
+    const needs = needsLayout(s.needs, e.props.bodyColumns);
+    if (layout === null && needs === null) return next(e);
     const { Box, Button, Text } = $.ui.resolve(e);
     const gap = e.props.maxRows >= 2 ? 1 : 0;
+    // The needs stand over the band, in the theme's warning colour whatever `color` says.
+    const block = needs === null ? null : needs.map((row, at) => (
+      <Text key={`n${at}`} wrap="wrap">{row.map((piece, i) => <Text key={`p${i}`} bold={piece.tone === 'need'} dimColor={piece.tone === 'meanwhile'} color={inkOn('warning')} backgroundColor="warning">{piece.text}</Text>)}</Text>
+    ));
+    const under = (row: RenderElement) => (block === null ? row : <Box flexDirection="column" marginTop={gap}>{block}{row}</Box>);
+    const margin = block === null ? gap : 0;
+    if (layout === null) return <Box flexDirection="column" marginTop={gap}>{block}</Box>;
     if (layout.kind === 'off') {
-      return (
-        <Box flexDirection="row" marginTop={gap} paddingLeft={layout.indent}>
+      return under(
+        <Box flexDirection="row" marginTop={margin} paddingLeft={layout.indent}>
           <Button key="god-speed-on" plain onPress={() => bandPress(st, $, 'on')}>
             <Text dimColor wrap="truncate">{layout.text}</Text>
           </Button>
@@ -724,16 +765,16 @@ export const register: Register = (on, config) => {
     const facts = layout.facts.map((piece, i) => <Text key={`f${i}`} {...tone[piece.tone]} wrap="truncate">{piece.text}</Text>);
     // The model's outcome: the pill and its facts, pressed like the off row to turn god speed on again: one run of Text, all a button holds.
     if (layout.kind === 'outcome') {
-      return (
-        <Box flexDirection="row" marginTop={gap}>
+      return under(
+        <Box flexDirection="row" marginTop={margin}>
           <Button key="god-speed-on" plain onPress={() => bandPress(st, $, 'on')}>
             <Text wrap="truncate">{pill}{facts}</Text>
           </Button>
         </Box>
       );
     }
-    return (
-      <Box flexDirection="row" marginTop={gap}>
+    return under(
+      <Box flexDirection="row" marginTop={margin}>
         {pill}
         {facts}
         {layout.lift ? <Text key="lift-gap">{'  '}</Text> : null}

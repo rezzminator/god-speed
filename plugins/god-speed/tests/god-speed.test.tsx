@@ -7,7 +7,7 @@ import { refuseStray } from './lines';
 
 const T0 = 1_800_000_000_000;
 const TOOL = 'mcp__god-speed__god_speed_off';
-/** The characters every main chat carries for the tool: name, description and inputSchema JSON together. */
+/** The characters every main chat carries for one tool: name, description and inputSchema JSON together. */
 const TOOL_BUDGET = 900;
 const BOARD = '/home-test/.local/state/god-speed/board.sess-1.md';
 const BOARD_LINE = `The board is ${BOARD}, not there yet: write it before your first edit and rewrite the whole file at each real change of state; the user watches it beside the chat; your file tools on it ask no permission, a shell command on it stops on one while the user is away.`;
@@ -78,6 +78,8 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   on('session.root', async () => ({ value: '/w' }) as never);
   on('session.info', async () => ({ value: { transcriptPath: TRANSCRIPT } }) as never);
   on('ui.toast', async (_$, e) => { toasts.push(e.text ?? ''); return { value: undefined } as never; });
+  const notified: string[] = [];
+  on('ui.notify', async (_$, e) => { notified.push(`${e.title}: ${e.text}`); return { value: { isSent: true, channel: 'terminal_bell' } } as never; });
   on('ui.status', async (_$, e) => { statuses.push(e.text); return { value: undefined } as never; });
   const screen: string[] = [];
   const registered: string[] = [];
@@ -115,7 +117,7 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   on('classic.SessionStart', async () => ({}));
   on('turn.start', async (_$, e) => ({ turnId: e.turnId }));
   on('turn.complete', async () => ({ text: '' }));
-  return { clock, files, reads, toasts, statuses, tools, specs, prompts, screen, registered, rows, invalidated, api, looks: () => looks, panes, paneLog, width, session, readAll, put, odd, verdict, tool };
+  return { notified, clock, files, reads, toasts, statuses, tools, specs, prompts, screen, registered, rows, invalidated, api, looks: () => looks, panes, paneLog, width, session, readAll, put, odd, verdict, tool };
 }
 
 type World = ReturnType<typeof world>;
@@ -216,9 +218,9 @@ describe('god speed', () => {
     expect(await band($)).toEqual([]);
     expect(w.statuses).toEqual([]);
     expect(w.files.get(STATE_FILE)).toBe('{"version":1,"state":"off","since":null,"by":null,"status":null,"reason":null}\n');
-    expect(w.tools).toEqual(['god_speed_off']);
-    const size = w.specs.reduce((n, t) => n + t.name.length + t.description.length + JSON.stringify(t.inputSchema).length, 0);
-    expect({ size, isWithin: size <= TOOL_BUDGET }).toEqual({ size, isWithin: true });
+    expect(w.tools).toEqual(['god_speed_off', 'god_speed_need']);
+    const sizes = w.specs.map((t) => t.name.length + t.description.length + JSON.stringify(t.inputSchema).length);
+    expect({ sizes, over: sizes.filter((size) => size > TOOL_BUDGET).length }).toEqual({ sizes, over: 0 });
     await start($);
     expect(w.registered).toEqual(['god-speed', 'god-speed']);
     expect(w.invalidated).toEqual([]);
@@ -247,7 +249,7 @@ describe('god speed', () => {
     w.session.isUnbound = false;
     await say($, 'hello');
     await say($, 'again');
-    expect(w.tools).toEqual(['god_speed_off']);
+    expect(w.tools).toEqual(['god_speed_off', 'god_speed_need']);
     expect(w.registered).toEqual(['god-speed']);
     await end($);
     expect(w.rows.map((r) => [r.level, r.event])).toEqual([['info', 'session-unbound'], ['info', 'started'], ['info', 'ended']]);
@@ -753,7 +755,7 @@ describe('god speed', () => {
     const ask = { tool: 'AskUserQuestion', questions: [{ question: 'Which port?' }] };
     expect(await $.tool.call(ask as never)).toEqual({ result: 'output: god speed' });
     await say($, 'god speed');
-    expect(await $.tool.call(ask as never)).toEqual({ deny: 'God speed is on: decide this yourself and go on. A call the user reserved goes on the board, under what waits for their answer, with what you went on with; any other decision that changes what they get goes there with how to reverse it.' });
+    expect(await $.tool.call(ask as never)).toEqual({ deny: 'God speed is on: decide this yourself and go on. A call the user reserved goes on the board, under what waits for their answer, with what you went on with, and what only they can give goes into god_speed_need at once; any other decision that changes what they get goes there with how to reverse it.' });
     expect(await $.tool.call({ ...ask, agentId: 'a1' } as never)).toEqual({ result: 'output: god speed' });
     await $.tool.run({ tool: TOOL, reason: 'x' } as never);
     await $.tool.call({ tool: 'Skill', skill: 'god-speed' } as never);
@@ -942,5 +944,51 @@ describe('god speed', () => {
     await start($);
     await end($);
     expect(w.rows.filter((r) => r.level === 'warning').map((r) => [r.event, r.detail])).toEqual([['board-look-failed', { error: 'god-speed: $.session.id: no session' }]]);
+  });
+
+  test('a need is shown in a block over the band whatever the band option says, toasted and notified once, told with the next prompt, and gone only when cleared', async ($, on) => {
+    const w = world(on, { GOD_SPEED_BAND: 'never' });
+    await start($);
+    const need = (needs: unknown) => $.tool.run({ tool: 'mcp__god-speed__god_speed_need', needs } as never);
+    const block = async (columns = 120) => (await bandNodes($, columns)).map((n) => n.text.trim()).filter((text) => text !== '');
+    const two = [{ need: 'Log in with gh auth login', meanwhile: 'writing the docs' }, { need: 'May I delete the old export folder?' }];
+    const shown = ['NEEDS YOU (2)', '• Log in with gh auth login', '—\u00a0meanwhile: writing the docs', '• May I delete the old export folder?'];
+    const answer = "Shown above the user's prompt: 2 needs. The work goes on: do not wait for an answer.";
+    expect(await need(two)).toEqual({ result: answer, text: answer, content: [{ type: 'text', text: answer }] });
+    expect(await block()).toEqual(shown);
+    const bold = (await bandNodes($, 120)).find((n) => n.text.includes('NEEDS YOU'))!.props;
+    expect([bold.bold, bold.backgroundColor, bold.color]).toEqual([true, 'warning', 'inverseText']);
+    await need(two);
+    expect(w.toasts).toEqual(['Needs you: Log in with gh auth login', 'Needs you: May I delete the old export folder?']);
+    expect(w.notified).toEqual(['NEEDS YOU: Log in with gh auth login', 'NEEDS YOU: May I delete the old export folder?']);
+    await say($, 'god speed');
+    expect((await lastContext(w))?.at(-1)).toBe('Still shown to the user as needed from them: (1) Log in with gh auth login (2) May I delete the old export folder? Where this answers one, apply it and send god_speed_need the list that is left ([] when none).');
+    const ended = await $.tool.run({ tool: TOOL, status: 'resolved', reason: 'done' } as never) as { text: string };
+    expect(ended.text.endsWith('open questions: (1) Log in with gh auth login (2) May I delete the old export folder?')).toBe(true);
+    await $.classic.SessionStart({ source: 'compact' });
+    await $.classic.SessionStart({ source: 'resume' });
+    expect(await block()).toEqual(shown);
+    const after = await $.tool.call({ tool: 'Bash', command: 'x' } as never) as { context?: string[] };
+    expect(after.context?.filter((line) => line.startsWith('Still shown')).length).toBe(1);
+    expect((await block(10))[0]).toBe('NEEDS YOU');
+    expect(await need([{ need: 'x'.repeat(201) }])).toEqual({ deny: 'god_speed_need: need 1 is 201 characters; the most is 200. The list is unchanged.' });
+    expect(await block()).toEqual(shown);
+    await need([]);
+    expect(await block()).toEqual([]);
+    expect(w.toasts.filter((t) => t.startsWith('Needs you')).length).toBe(2);
+    expect(w.notified.length).toBe(2);
+    await end($);
+    const told = w.rows.filter((r) => r.event === 'model-told').flatMap((r) => (r.detail as { lines: string[] }).lines);
+    expect(told.filter((line) => line.startsWith('Still shown')).length).toBeGreaterThan(1);
+    expect(told.filter((line) => line.includes('gh auth')).length).toBe(0);
+  });
+
+  test('a sub-agent is refused god_speed_need, and the main chat calls it unasked', async ($, on) => {
+    const w = world(on);
+    await start($);
+    expect(await $.tool.run({ tool: 'mcp__god-speed__god_speed_need', needs: [{ need: 'x' }], agentId: 'a1' } as never)).toEqual({ deny: 'Only the main chat lists what the user is needed for; return it to your parent instead.' });
+    w.verdict.answer = { decision: 'ask' };
+    const check = async (agentId?: string) => (await $.tool.check({ tool: 'mcp__god-speed__god_speed_need', input: {}, ...(agentId === undefined ? {} : { agentId }) } as never) as { decision: string }).decision;
+    expect([await check(), await check('a1')]).toEqual(['allow', 'ask']);
   });
 });

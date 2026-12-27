@@ -3,7 +3,7 @@ const HELD_LINE = "The standalone god-speed skill is installed too: this plugin 
 import { agoText, commandRun, durationText, OFF, statusText, switchAnswered, switchCompacted, switchOff, switchOn, switchPaneClosed, switchRead, toastText, toolLift, type GodSpeed } from '../plugins/god-speed/src/switch';
 
 const T = 1_000_000;
-const ON: GodSpeed = { isOn: true, since: T, by: 'prompt', reason: null, status: null, isUnread: false, requests: 2, told: 'on', hasLaw: true, restate: false, board: '/s/board.x.md', paneClosedAt: null };
+const ON: GodSpeed = { isOn: true, since: T, by: 'prompt', reason: null, status: null, isUnread: false, requests: 2, told: 'on', hasLaw: true, restate: false, board: '/s/board.x.md', paneClosedAt: null, needs: [], needsRestate: false };
 const ENDED: GodSpeed = { ...ON, isOn: false, since: T + 9, by: 'model', reason: 'all 12 tests pass', status: 'resolved', isUnread: true, told: 'off' };
 const BASE = { since: T, by: 'command', reason: null, requests: 2 } as const;
 
@@ -26,17 +26,17 @@ describe('switch', () => {
     [false, T, null, 'off', false],
     [false, null, null, null, false],
   ] as const)('reads the old shape: on %s, since %s, due %j as told %j, restate %s', (isOn, since, due, told, restate) => {
-    expect(switchRead({ ...BASE, isOn, since, due })).toEqual({ ...BASE, isOn, since, status: null, isUnread: false, told, hasLaw: null, restate, board: null, paneClosedAt: null });
+    expect(switchRead({ ...BASE, isOn, since, due })).toEqual({ ...BASE, isOn, since, status: null, isUnread: false, told, hasLaw: null, restate, board: null, paneClosedAt: null, needs: [], needsRestate: false });
   });
 
   it('turns on keeping what the model was told, and leaves an on switch as it is', () => {
-    expect(switchOn(OFF, 'band', T)).toEqual({ isOn: true, since: T, by: 'band', reason: null, status: null, isUnread: false, requests: 0, told: null, hasLaw: false, restate: false, board: null, paneClosedAt: null });
-    expect(switchOn({ ...ENDED, restate: true }, 'command', T + 20)).toEqual({ isOn: true, since: T + 20, by: 'command', reason: null, status: null, isUnread: false, requests: 0, told: 'off', hasLaw: true, restate: true, board: '/s/board.x.md', paneClosedAt: null });
+    expect(switchOn(OFF, 'band', T)).toEqual({ isOn: true, since: T, by: 'band', reason: null, status: null, isUnread: false, requests: 0, told: null, hasLaw: false, restate: false, board: null, paneClosedAt: null, needs: [], needsRestate: false });
+    expect(switchOn({ ...ENDED, restate: true }, 'command', T + 20)).toEqual({ isOn: true, since: T + 20, by: 'command', reason: null, status: null, isUnread: false, requests: 0, told: 'off', hasLaw: true, restate: true, board: '/s/board.x.md', paneClosedAt: null, needs: [], needsRestate: false });
     expect(switchOn(ON, 'command', T + 5)).toBe(ON);
   });
 
   it('turns off: a user lift keeps what the model was told, the model end is the telling and stays unread', () => {
-    expect(switchOff(ON, 'command', T + 1)).toEqual({ isOn: false, since: T + 1, by: 'command', reason: null, status: null, isUnread: false, requests: 2, told: 'on', hasLaw: true, restate: false, board: '/s/board.x.md', paneClosedAt: null });
+    expect(switchOff(ON, 'command', T + 1)).toEqual({ isOn: false, since: T + 1, by: 'command', reason: null, status: null, isUnread: false, requests: 2, told: 'on', hasLaw: true, restate: false, board: '/s/board.x.md', paneClosedAt: null, needs: [], needsRestate: false });
     expect(switchOff({ ...ON, restate: true }, 'model', T + 9, 'all 12 tests pass', 'resolved')).toEqual(ENDED);
     expect(switchOff(OFF, 'band', T)).toBe(OFF);
   });

@@ -1,6 +1,6 @@
 ---
 name: god-speed
-version: '0.12.0'
+version: '0.13.0'
 repo: 'https://github.com/rezzminator/god-speed'
 description: 'Full autonomy, never stops to ask — load whenever the user''s prompt says "god speed" (or "godspeed", "god-speed"), usually as its sign-off. Not for a prompt only quoting or asking about the phrase → answer it normally.'
 ---
@@ -34,6 +34,7 @@ Where the user's words, the project's rules or the code already answer a fork, f
 - Never stop to ask: no question to the user, by tool or in text, no check-in, interim status, approval request or "shall I continue?". A question you would ask is a fork to decide; one whose recommended option the request's words already give was never a fork. A question sent beside running work blocks all the same: the user is away.
 - A call the user reserved is a fork too: decide it meanwhile and go on, and put it on the board under what waits for their answer. Once they answer, apply it and take it off.
 - A discussion the user left open is such a call: when their prompt turns to other work while a proposal of yours, a plan the two of you were shaping or a question between you is still unsettled, it goes there the same way, until they pick it up again or drop it.
+- What the work needs and only the user can give (an answer waiting on the board, a login, a permission, an approval): where a `god_speed_need` tool is offered, call it the moment the need arises. It is the one ask allowed here, since the work goes on beside it. Each call sends the whole list; once something on it is given, use it and send what is left.
 - A STOP, "ask the user" or "the user decides" in a command, skill or runbook written for an attended run is a fork: when the request's words answer it or authorize its fix, take that and rerun the step; only a stop needing what the request does not authorize is a blocker.
   - ✗ A release gate refused a plugin the user had excluded, and the agent asked: "You excluded X. How should the release pin X?"
   - ✓ Pinned X at its last release, as the exclusion implies; the decision leads the report.

@@ -3,6 +3,7 @@
 // transcript).
 
 import type { GodSpeed, GodSpeedStatus, GodSpeedTold, GodSpeedWho } from '../contract';
+import { needsRead, needsReport } from './needs';
 import { REASON_MAX, STATUSES, TOOL_TEXT } from './tools';
 
 export { STATUSES };
@@ -12,7 +13,7 @@ export type Who = GodSpeedWho;
 export type Told = GodSpeedTold;
 export type Status = GodSpeedStatus;
 
-export const OFF: GodSpeed = { isOn: false, since: null, by: null, reason: null, status: null, isUnread: false, requests: 0, told: null, hasLaw: false, restate: false, board: null, paneClosedAt: null };
+export const OFF: GodSpeed = { isOn: false, since: null, by: null, reason: null, status: null, isUnread: false, requests: 0, told: null, hasLaw: false, restate: false, board: null, paneClosedAt: null, needs: [], needsRestate: false };
 
 const WHO: readonly unknown[] = ['prompt', 'command', 'band', 'model', null];
 const TOLD: readonly unknown[] = ['on', 'off', null];
@@ -26,13 +27,15 @@ export function switchRead(value: unknown): GodSpeed {
   const ok = typeof v.isOn === 'boolean' && (v.since === null || typeof v.since === 'number') && WHO.includes(v.by)
     && (v.reason === null || typeof v.reason === 'string') && typeof v.requests === 'number';
   const status = v.status ?? null, isUnread = v.isUnread ?? false;
-  if (!ok || !(status === null || (STATUSES as readonly unknown[]).includes(status)) || typeof isUnread !== 'boolean') return OFF;
-  const base = { isOn: v.isOn as boolean, since: v.since as number | null, by: v.by as Who | null, reason: v.reason as string | null, status: status as Status | null, isUnread, requests: v.requests as number, board: typeof v.board === 'string' ? v.board : null, paneClosedAt: typeof v.paneClosedAt === 'number' ? v.paneClosedAt : null };
+  // A switch that does not parse reads off, and keeps what the user is still needed for.
+  const off: GodSpeed = { ...OFF, needs: needsRead(v.needs), needsRestate: v.needsRestate === true };
+  if (!ok || !(status === null || (STATUSES as readonly unknown[]).includes(status)) || typeof isUnread !== 'boolean') return off;
+  const base = { isOn: v.isOn as boolean, since: v.since as number | null, by: v.by as Who | null, reason: v.reason as string | null, status: status as Status | null, isUnread, requests: v.requests as number, board: typeof v.board === 'string' ? v.board : null, paneClosedAt: typeof v.paneClosedAt === 'number' ? v.paneClosedAt : null, needs: needsRead(v.needs), needsRestate: v.needsRestate === true };
   if (TOLD.includes(v.told) && (v.hasLaw === null || typeof v.hasLaw === 'boolean') && typeof v.restate === 'boolean') {
     return { ...base, told: v.told as Told, hasLaw: v.hasLaw as boolean | null, restate: v.restate as boolean };
   }
   if (!('told' in v) && OLD_DUE.includes(v.due)) return { ...base, ...switchReadOldDue(base.isOn, base.since, v.due), hasLaw: null };
-  return OFF;
+  return off;
 }
 
 /** The old shape's owed line as what the model was last told: a law still owed means it was told nothing yet. */
@@ -64,7 +67,7 @@ export function switchAnswered(s: GodSpeed): GodSpeed {
 
 /** After a main-chat compaction: whether the law survived the summary is unknown, and what the model knew is restated. */
 export function switchCompacted(s: GodSpeed): GodSpeed {
-  return { ...s, hasLaw: null, restate: true };
+  return { ...s, hasLaw: null, restate: true, needsRestate: s.needs.length > 0 };
 }
 
 /** Where the session's board is, and whether it has something to show. */
@@ -81,10 +84,11 @@ export function toolLift(s: GodSpeed, call: { agentId?: string; status: unknown;
   if (status === undefined) return { deny: TOOL_TEXT.offStatus };
   const reason = typeof call.reason === 'string' ? call.reason.trim() : '';
   if (reason === '') return { deny: TOOL_TEXT.offReason };
-  if (!s.isOn) return { text: TOOL_TEXT.offAlready, next: s };
+  const open = needsReport(s.needs);
+  if (!s.isOn) return { text: TOOL_TEXT.offAlready + open, next: s };
   const next = switchOff(s, 'model', call.now, reason.slice(0, REASON_MAX), status);
-  if (status === 'resolved' || status === 'blocked') return { text: TOOL_TEXT.offReport(board.path), next };
-  return { text: status === 'lifted' && board.hasBoard ? TOOL_TEXT.offLiftedBoard(board.path) : TOOL_TEXT.offLifted, next };
+  if (status === 'resolved' || status === 'blocked') return { text: TOOL_TEXT.offReport(board.path) + open, next };
+  return { text: (status === 'lifted' && board.hasBoard ? TOOL_TEXT.offLiftedBoard(board.path) : TOOL_TEXT.offLifted) + open, next };
 }
 
 /** The user closed the board's pane at `now`, or opened it again (null). */

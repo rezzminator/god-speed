@@ -6,6 +6,7 @@ Every release of god-speed. Versions follow [semantic versioning](https://semver
 
 ### Added
 
+- `god_speed_need`: the model lists what only you can give (an answer, a login, a permission, an approval) and goes on working. A bold `NEEDS YOU` block above the prompt shows each in full until the model clears it, whatever `band` says (collapsing Claude Code's band, or one of its surveys, hides it), through god speed's end, a compaction and a resume; each new one shows a toast and sends a native notification through your `preferredNotifChannel`. Your next prompt tells the model which are open, and the end of god speed names them.
 - The first session turns on Claude Code's auto-update for the marketplace the plugin was installed from, once; a setting you made stays. Turn it off in `/plugin` → Marketplaces.
 - On a Claude Code older than 2.1.328 the chat's start says so in one line and names the fix, `claude update`.
 - The README has a section for agents, and `llms.txt` points at it: the command, the minimum version, what the plugin runs, writes and sends, how to check it and how to remove it.
@@ -16,8 +17,8 @@ Every release of god-speed. Versions follow [semantic versioning](https://semver
 - **Breaking:** the decision log is gone, and the pane at the chat's right is now a board: one Markdown page the model rewrites with its ordinary file tools as the work moves, saying the goal, where the work stands, what is done, running and next, the decisions taken for you with how to reverse them, and what waits for your answer. The pane opens at the first content, shows each rewrite at once whoever makes it, and stays after god speed ends and after a resume.
   - Removed: the tools `god_speed_ruling` and `god_speed_answer`; the `noRulings` option of `god_speed_off`; `/god-speed decisions`; the presses `keep`, `keep all`, `undo`, `answer` and `Reset`; the tools' rows in the transcript; the counts of waiting questions and decisions in the band.
   - Migrate: answer or reverse a decision by saying so in chat; open the pane with `/god-speed board`; drop the two tool names and `noRulings` from any prompt, permission rule or hook that names them. `god_speed_off` ends a run without a logged decision. A script that read `rulings.{session}.jsonl` reads `board.{session}.md` in the same folder instead, which is prose with no fixed fields. Your old `rulings.*.jsonl` files are neither read nor deleted.
-- The main chat reads and writes its own board, and ends god speed, without a permission prompt, so an unattended run no longer stops there in Claude Code's default permission mode. Every other path and tool asks as before.
-- The law, 0.12.0, tells the model to keep the board and to lead its report with the decisions and questions on it.
+- The main chat reads and writes its own board, ends god speed and lists what it needs from you without a permission prompt, so an unattended run no longer stops there in Claude Code's default permission mode. Every other path and tool asks as before.
+- The law, 0.13.0, tells the model to keep the board and to lead its report with the decisions and questions on it.
 - One command installs the plugin: `claude plugin install god-speed --marketplace rezzminator/professor`. This repository's own marketplace is now named `god-speed` (was `professor`), so it no longer blocks the `professor` one, or the other way round. An install made from this repository's address keeps updating. A machine that added this repository as `professor` earlier is still refused when it adds the family: `claude plugin marketplace remove professor` clears it, removing those plugins and their saved options, then install again.
 
 ### Fixed

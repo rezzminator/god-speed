@@ -3,11 +3,13 @@
 A Claude Code function-hooks plugin: a per-chat god speed switch, under
 which the model decides every fork and never stops to ask. Only the user
 turns it on: their own typed prompt holding the phrase, `/god-speed on` or
-bare `/god-speed` while off, a press on the band above the prompt. The
-model's one tool never turns it on: `god_speed_off` ends it. Under god speed
-the model keeps a board for the absent user: one Markdown file per session
-beside the state file, `board.{session}.md`, which it rewrites whole with its
-ordinary file tools and the plugin only reads. The `Board` pane beside the chat
+bare `/god-speed` while off, a press on the band above the prompt. No tool of
+the model's turns it on: `god_speed_off` ends it, and `god_speed_need` lists
+what only the user can give, shown above the prompt until the model clears it,
+god speed on or off. Under god speed the model keeps a board for the absent
+user: one Markdown file per session beside the state file,
+`board.{session}.md`, which it rewrites whole with its ordinary file tools and
+the plugin only reads. The `Board` pane beside the chat
 opens at its first content, or a toast names `/god-speed board` where the
 terminal is too narrow, and draws every rewrite, whoever made it.
 The user answers in words, in chat. A main-chat `AskUserQuestion` under god
@@ -23,7 +25,7 @@ skill `SKILL.md` for Claude Code, Codex and OpenCode.
 - `plugins/god-speed/`: everything that installs, and nothing else — the directory scans only this folder, so dev files never go in it; `tests/` there is the exception `claude plugin test` requires.
 - `plugins/god-speed/law/SKILL.md`: the law's one source; the hooks read its body from the plugin root. The repo-root `SKILL.md` is its byte-equal copy for skill-only installs; the plugin has no `skills/` directory.
 - `plugins/god-speed/hooks/god-speed.tsx`: the one hooks module `hooks.json` loads, a thin adapter over `plugins/god-speed/src/`.
-- `plugins/god-speed/src/`: every decision, pure and unit-tested, one file per concern; `tools.ts` holds the tool's definition and every line it answers the model, `board.ts` everything about the board: its path, the permission it needs, what the pane draws, when the pane opens, when the model is reminded; root `tests/` holds one vitest file per concern.
+- `plugins/god-speed/src/`: every decision, pure and unit-tested, one file per concern; `tools.ts` holds both tools' definitions and every line they answer the model, `needs.ts` the list of what only the user can give and each line built from it, its block laid out in `band.ts`, `board.ts` everything about the board: its path, the permission it needs, what the pane draws, when the pane opens, when the model is reminded; root `tests/` holds one vitest file per concern.
 - `plugins/god-speed/contract.d.ts`: the switch the host keeps with the transcript, declared for `$.state`; `plugin.json` names it in `types`, `plugins/god-speed/src/switch.ts` takes its types from it, and it imports nothing.
 - `plugins/god-speed/tests/`: the function-hook tests on the `claude plugin test` kit; `lines.ts` there reads a drawn tree as lines.
 - `plugins/god-speed/libexec/doctor`: reads the plugin log and prints one line per check.
@@ -43,9 +45,9 @@ skill `SKILL.md` for Claude Code, Codex and OpenCode.
 
 - Every on/off transition is a function in `plugins/god-speed/src/switch.ts`, and only the user's three doors call `switchOn`: the typed prompt (`promptContext`), `/god-speed` (`commandRun`), the band press.
 - A prompt counts as the user's only when its `origin.kind` is `composer` or `bridge` and it is not `isMeta`; `/god-speed` turns god speed on only from such an origin.
-- The tool is offered to the main chat from its first request whatever the switch, and `tool.offer` hides it only from sub-agents: a loop's offer is fixed before its first request, so a bad call is refused in its handler.
+- Both tools are offered to the main chat from its first request whatever the switch, and `tool.offer` hides them only from sub-agents: a loop's offer is fixed before its first request, so a bad call is refused in its handler.
 - The switch is written only by a literal `$.state.set({ plugin: 'god-speed', key: 'switch' }, …, { …, lasts: 'transcript' })` in the hooks module: the host keeps no value written any other way.
-- `tool.check` turns Claude Code's own `ask` into `allow` for two things only, both of the main chat: a file tool on the exact board path, and `god_speed_off`. An ask with a rule, hook, plugin, setting or organization ceiling behind it, an ask on a board path that is a link, and every deny stand.
+- `tool.check` turns Claude Code's own `ask` into `allow` for three things only, all of the main chat: a file tool on the exact board path, `god_speed_off` and `god_speed_need`. An ask with a rule, hook, plugin, setting or organization ceiling behind it, an ask on a board path that is a link, and every deny stand.
 - The law reaches the model as context on a main-chat prompt or a main-chat tool result, never through the system prompt (it would rewrite the prompt cache) and never to a sub-agent; a Skill call naming god-speed is refused.
 - A `/god-speed` name another owner holds never fails the start: `command.run` answers it, `command.describe` gives its menu line, and `prompt.attachment` always removes the `god-speed` entry from the model's skill listing for the main chat and every sub-agent.
 - No option, variable or file starts a chat with god speed on: a new session and `/clear` start `OFF`, a stored value that does not parse reads `OFF`, and the state file is written, never read back; the board beside it, which the plugin reads and never writes, holds no switch state.

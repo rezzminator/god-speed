@@ -1,3 +1,4 @@
+import type { Need } from './needs';
 import { agoText, durationText, endText, requestsText, type GodSpeed } from './switch';
 
 // The band above the prompt, laid out as plain data: one row in every state, never wrapped. On, the facts drop right
@@ -28,9 +29,76 @@ const SEP = ' · ';
 /** The lit stretch of the sweep, in characters. */
 const SWEEP = 3;
 
-/** Terminal cells: ⚡ takes two. */
+/** Emoji (⚡ too) and East Asian wide characters. */
+const WIDE = /[\p{Emoji_Presentation}\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u;
+
+/** Terminal cells: a wide character takes two. */
 export function cells(text: string): number {
-  return Array.from(text).reduce((n, ch) => n + (ch === '⚡' ? 2 : 1), 0);
+  return Array.from(text).reduce((n, ch) => n + (WIDE.test(ch) ? 2 : 1), 0);
+}
+
+// The block of what only the user can give, over the band: a title with the count, then each need in full with what the
+// work goes on with after it. Wrapped here, never cut, and every row padded to the width so the fill is one block.
+// It reads no band option: it draws while the list is not empty.
+
+export type NeedPiece = { text: string; tone: 'need' | 'meanwhile' };
+export const NEEDS_TITLE = 'NEEDS YOU';
+
+/** `parts` word by word in rows of `width` cells, the first after `head`, the rest after `indent`; a longer word splits. */
+function wrapped(parts: readonly NeedPiece[], head: string, indent: string, width: number): NeedPiece[][] {
+  const lead = width > cells(head) + 1 ? head : '';
+  const rest = lead === '' ? '' : indent;
+  const rows: NeedPiece[][] = [];
+  let row: NeedPiece[] = [{ text: lead, tone: 'need' }], used = cells(lead), words = 0;
+  const add = (text: string, tone: NeedPiece['tone']): void => {
+    const last = row[row.length - 1]!;
+    if (last.tone === tone) last.text += text;
+    else row.push({ text, tone });
+    used += cells(text);
+  };
+  const close = (): void => {
+    if (used < width) add(' '.repeat(width - used), 'need');
+    rows.push(row.filter((piece) => piece.text !== ''));
+  };
+  const turn = (): void => {
+    close();
+    row = [{ text: rest, tone: 'need' }];
+    used = cells(rest);
+    words = 0;
+  };
+  for (const part of parts) {
+    for (let word of part.text.split(' ').filter((each) => each !== '')) {
+      if (words > 0 && used + 1 + cells(word) > width) turn();
+      const gap = words > 0 ? ' ' : '';
+      while (used + cells(gap + word) > width) {
+        const chars = Array.from(word);
+        let fits = 1;
+        while (fits < chars.length && used + cells(chars.slice(0, fits + 1).join('')) <= width) fits += 1;
+        add(chars.slice(0, fits).join(''), part.tone);
+        words += 1;
+        word = chars.slice(fits).join('');
+        if (word === '') break;
+        turn();
+      }
+      if (word === '') continue;
+      // The space before a word stays in the tone before it.
+      if (words > 0) add(' ', row[row.length - 1]!.tone);
+      add(word, part.tone);
+      words += 1;
+    }
+  }
+  close();
+  return rows;
+}
+
+/** The block's rows, or null with nothing needed. */
+export function needsLayout(needs: readonly Need[], columns: number): NeedPiece[][] | null {
+  if (needs.length === 0) return null;
+  const width = Math.max(1, columns);
+  return [
+    ...wrapped([{ text: `${NEEDS_TITLE} (${needs.length})`, tone: 'need' }], ' ', ' ', width),
+    ...needs.flatMap(({ need, meanwhile }) => wrapped([{ text: need, tone: 'need' }, ...(meanwhile === undefined ? [] : [{ text: `—\u00a0meanwhile: ${meanwhile}`, tone: 'meanwhile' as const }])], ' • ', '   ', width)),
+  ];
 }
 
 /** The fade into the pill, and its mirror out of it. */

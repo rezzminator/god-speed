@@ -1,5 +1,6 @@
 import type { BoardAt, GodSpeed, Who } from './switch';
 import { switchAnswered, switchOn } from './switch';
+import { needsLine } from './needs';
 import { phraseMatches } from './phrase';
 import { TOOL_TEXT } from './tools';
 
@@ -34,9 +35,9 @@ function onOwed(s: GodSpeed): boolean {
   return s.isOn && (s.told !== 'on' || s.restate);
 }
 
-/** Whether the switch owes the model a line: on or off differs from what it was last told, a compaction restates it, or the board stands at a path it was not told. */
+/** Whether the switch owes the model a line: on or off differs from what it was last told, a compaction restates it or the open needs, or the board stands at a path it was not told. */
 export function lineOwed(s: GodSpeed, board: string): boolean {
-  return onOwed(s) || (s.isOn && s.board !== board) || (!s.isOn && (s.told === 'on' || s.restate));
+  return onOwed(s) || s.needsRestate || (s.isOn && s.board !== board) || (!s.isOn && (s.told === 'on' || s.restate));
 }
 
 /** Whether wording the owed line needs the model's context read: an on line is owed and the law's presence is unknown. */
@@ -59,6 +60,12 @@ export function boardLine(board: BoardAt): string {
  * board's path, which comes alone when only the path moved (a forked chat, another state file).
  */
 export function owedLines(s: GodSpeed, law: string, lawInContext: boolean, board: BoardAt): { lines: string[]; next: GodSpeed } {
+  const owed = godSpeedOwedLines(s, law, lawInContext, board);
+  if (!owed.next.needsRestate) return owed;
+  return { lines: [...owed.lines, ...(s.needs.length > 0 ? [needsLine(s.needs)] : [])], next: { ...owed.next, needsRestate: false } };
+}
+
+function godSpeedOwedLines(s: GodSpeed, law: string, lawInContext: boolean, board: BoardAt): { lines: string[]; next: GodSpeed } {
   const owed = switchOwedLines(s, law, lawInContext);
   if (!s.isOn || (owed.lines.length === 0 && s.board === board.path)) return owed;
   return { lines: [...owed.lines, boardLine(board)], next: { ...owed.next, board: board.path } };
@@ -86,11 +93,18 @@ export function promptSwitch(s: GodSpeed, prompt: { text: string; isUser: boolea
   return next;
 }
 
-/** A main-chat prompt: the switch after it, and the line it owes; `lawFound` stands for `hasLaw` when that is unknown. */
-export function promptContext(s: GodSpeed, prompt: { text: string; isUser: boolean; now: number }, patterns: readonly RegExp[], law: string, lawFound: boolean, board: BoardAt): { next: GodSpeed; context: string[] } {
-  const next = promptSwitch(s, prompt, patterns);
+/**
+ * A main-chat prompt: the switch after it, and the lines it owes; `lawFound` stands for `hasLaw` when that is unknown.
+ * A prompt the user typed (`isTyped`, a queued one too, whose effect on the switch waits) carries the open needs.
+ */
+export function promptContext(s: GodSpeed, prompt: { text: string; isUser: boolean; now: number; isTyped?: boolean }, patterns: readonly RegExp[], law: string, lawFound: boolean, board: BoardAt): { next: GodSpeed; context: string[] } {
+  let next = promptSwitch(s, prompt, patterns);
+  const isAnswering = (prompt.isTyped ?? prompt.isUser) && next.needs.length > 0;
+  if (isAnswering && next.needsRestate) next = { ...next, needsRestate: false };
   const owed = owedLines(next, law, next.hasLaw ?? lawFound, board);
-  return { next: owed.next, context: owed.lines };
+  // A queued prompt may be pulled back before the model reads it: what a compaction owes stays owed.
+  const isStillOwed = isAnswering && !prompt.isUser && s.needsRestate;
+  return { next: isStillOwed ? { ...owed.next, needsRestate: true } : owed.next, context: isAnswering ? [...owed.lines, needsLine(next.needs)] : owed.lines };
 }
 
 /** What the context is searched for: the law body's first line over 80 characters, exact; '' when it has none. */

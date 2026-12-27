@@ -21,7 +21,7 @@ describe('context', () => {
 
   it('turns on at the user typed phrase and carries the law once, then nothing', () => {
     const first = say(OFF, 'ship it, god speed', 5);
-    expect(first).toEqual({ next: { isOn: true, since: 5, by: 'prompt', reason: null, status: null, isUnread: false, requests: 1, told: 'on', hasLaw: true, restate: false, board: BOARD, paneClosedAt: null }, context: [ON_PROMPT, LAW, BOARD_LINE] });
+    expect(first).toEqual({ next: { isOn: true, since: 5, by: 'prompt', reason: null, status: null, isUnread: false, requests: 1, told: 'on', hasLaw: true, restate: false, board: BOARD, paneClosedAt: null, needs: [], needsRestate: false }, context: [ON_PROMPT, LAW, BOARD_LINE] });
     const second = say(first.next, 'next one', 6);
     expect(second).toEqual({ next: { ...first.next, requests: 2 }, context: [] });
   });
@@ -134,7 +134,7 @@ describe('context', () => {
   });
 
   it.each([
-    ['on, the main chat', switchOn(OFF, 'prompt', 1), undefined, 'God speed is on: decide this yourself and go on. A call the user reserved goes on the board, under what waits for their answer, with what you went on with; any other decision that changes what they get goes there with how to reverse it.'],
+    ['on, the main chat', switchOn(OFF, 'prompt', 1), undefined, 'God speed is on: decide this yourself and go on. A call the user reserved goes on the board, under what waits for their answer, with what you went on with, and what only they can give goes into god_speed_need at once; any other decision that changes what they get goes there with how to reverse it.'],
     ['on, a sub-agent', switchOn(OFF, 'prompt', 1), 'a1', null],
     ['off, the main chat', OFF, undefined, null],
   ] as const)('an AskUserQuestion call %s is refused: %j', (_name, s, agentId, deny) => {

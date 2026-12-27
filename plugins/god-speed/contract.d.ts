@@ -7,6 +7,9 @@ export type GodSpeedStatus = 'resolved' | 'blocked' | 'lifted' | 'not-an-order';
 /** What the model last read about the switch in this chat; null before it was told anything. */
 export type GodSpeedTold = 'on' | 'off' | null;
 
+/** One thing only the user can give, and what the work goes on with meanwhile. */
+export type Need = { need: string; meanwhile?: string };
+
 /** The switch for one chat. */
 export type GodSpeed = {
   isOn: boolean;
@@ -30,6 +33,10 @@ export type GodSpeed = {
   board: string | null;
   /** Milliseconds since the epoch the user closed the board's pane; null while they did not. */
   paneClosedAt: number | null;
+  /** What only the user can give, as the model last listed it; shown above the prompt until it lists none. */
+  needs: Need[];
+  /** A compaction happened since the model last read `needs`: the list is told again. */
+  needsRestate: boolean;
 };
 
 declare module 'claude-code' {
