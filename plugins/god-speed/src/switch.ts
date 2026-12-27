@@ -27,8 +27,8 @@ export function switchRead(value: unknown): GodSpeed {
   const ok = typeof v.isOn === 'boolean' && (v.since === null || typeof v.since === 'number') && WHO.includes(v.by)
     && (v.reason === null || typeof v.reason === 'string') && typeof v.requests === 'number';
   const status = v.status ?? null, isUnread = v.isUnread ?? false;
-  // A switch that does not parse reads off, and keeps what the user is still needed for.
-  const off: GodSpeed = { ...OFF, needs: needsRead(v.needs), needsRestate: v.needsRestate === true };
+  // A switch that does not parse reads off, and keeps what the user is still needed for, and their close of the pane.
+  const off: GodSpeed = { ...OFF, needs: needsRead(v.needs), needsRestate: v.needsRestate === true, paneClosedAt: typeof v.paneClosedAt === 'number' ? v.paneClosedAt : null };
   if (!ok || !(status === null || (STATUSES as readonly unknown[]).includes(status)) || typeof isUnread !== 'boolean') return off;
   const base = { isOn: v.isOn as boolean, since: v.since as number | null, by: v.by as Who | null, reason: v.reason as string | null, status: status as Status | null, isUnread, requests: v.requests as number, board: typeof v.board === 'string' ? v.board : null, paneClosedAt: typeof v.paneClosedAt === 'number' ? v.paneClosedAt : null, needs: needsRead(v.needs), needsRestate: v.needsRestate === true };
   if (TOLD.includes(v.told) && (v.hasLaw === null || typeof v.hasLaw === 'boolean') && typeof v.restate === 'boolean') {

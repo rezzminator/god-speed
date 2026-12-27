@@ -134,7 +134,7 @@ describe('context', () => {
   });
 
   it.each([
-    ['on, the main chat', switchOn(OFF, 'prompt', 1), undefined, 'God speed is on: decide this yourself and go on. A call the user reserved goes on the board, under what waits for their answer, with what you went on with, and what only they can give goes into god_speed_need at once; any other decision that changes what they get goes there with how to reverse it.'],
+    ['on, the main chat', switchOn(OFF, 'prompt', 1), undefined, 'God speed is on: decide this yourself and go on. A call the user reserved and what only they can give go into god_speed_need at once, with what you went on with; any other decision that changes what they get goes on the board with how to reverse it.'],
     ['on, a sub-agent', switchOn(OFF, 'prompt', 1), 'a1', null],
     ['off, the main chat', OFF, undefined, null],
   ] as const)('an AskUserQuestion call %s is refused: %j', (_name, s, agentId, deny) => {

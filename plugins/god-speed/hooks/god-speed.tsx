@@ -1,12 +1,12 @@
 import { atom, read, update } from 'claude-code';
-import type { EngineInterface, Register, RenderElement, Timer } from 'claude-code';
+import type { EngineInterface, Register, Timer } from 'claude-code';
 import { autoUpdateStart, type AutoUpdateIo } from '../src/auto-update';
-import { bandLayout, CAP, LIFT_LABEL, needsLayout, NEEDS_TITLE } from '../src/band';
+import { bandLayout, CAP, LIFT_LABEL, NEEDS_DOT, type NeedsPlace } from '../src/band';
 import { boardCallNamed, boardFilePath, BOARD_MAX_BYTES, BOARD_UNDRAWN, boardOversized, boardPaneAllowed, boardReminder, boardText, boardUnreadable, boardWriteRefused, type Board, type BoardPace } from '../src/board';
 import { inkOn } from '../src/color';
 import { COMMAND_SPEC, commandHolder } from '../src/command';
 import { askRefusal, lawBody, lawLookNeeded, lawNeedle, lineOwed, messagesHoldText, owedLines, promptContext, promptSwitch, skillNamesGodSpeed, skillRefusal } from '../src/context';
-import { linesLogged, needsCall, needsUnread, needToast, type Need } from '../src/needs';
+import { linesLogged, NEEDS_TITLE, needsCall, needsUnread, needToast, type Need } from '../src/needs';
 import { DEFAULT_STATE_FILE, resolveOptions, type Options } from '../src/options';
 import { skillListingWithout } from '../src/skill-listing';
 import { levelRow, onScreen, pluginLogDir, PluginLogQueue, type FlushResult, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
@@ -21,7 +21,7 @@ import { queueFate } from '../src/withdrawn';
 // /god-speed and the user's press on the band turn it on; the model's god_speed_off turns it off, with the outcome the band shows.
 // The tools (src/tools.ts) are offered to the main chat from its first request whatever the switch says, so the offer
 // never changes mid-chat; a call the switch does not allow is refused at run. god_speed_need (src/needs.ts) works on
-// or off: its list is kept in the switch and drawn as a block over the band.
+// or off: its list is kept in the switch, drawn first in the pane, and counted in the band.
 // The board (src/board.ts) is a file the model writes with its own file tools and this module only reads: looked at
 // after every tool result of any loop, at each start and turn end, and whenever Claude Code's file watcher sees it
 // change, so the pane redraws whoever wrote it. The main chat's Read, Write and Edit of that one path ask nobody.
@@ -62,6 +62,8 @@ type State = {
   /** Where the board is, for the session and state file `key` names. */
   boardAt?: { key: string; path: string };
   seen?: BoardSeen;
+  /** Where Claude Code last drew the pane: `dock` is beside the chat. */
+  seat?: string;
   /** Looks at the board, one at a time. */
   boardWork: Promise<void>;
   /** The board's pace (`BoardPace`): the last reminder, the main chat's results and the reminders no change answered. */
@@ -311,18 +313,27 @@ async function boardLookNow(st: State, $: EngineInterface, where: string, isStar
   await paneSync(st, $, where, isChange);
 }
 
-/** The pane is up while the board has content: opened unasked, never over the user's own close in the same run, and closed where a new session has none. Never throws. */
-async function paneSync(st: State, $: EngineInterface, where: string, isChange: boolean): Promise<void> {
+/** `paneSync` after any look already running: one that read the switch before a need was saved must not close its pane. */
+function paneSyncQueued(st: State, $: EngineInterface, where: string, isNewNeed: boolean): Promise<void> {
+  st.boardWork = st.boardWork.then(() => paneSync(st, $, where, false, isNewNeed));
+  return st.boardWork;
+}
+
+/** The pane is up while a need is open or the board has content: opened unasked, over the user's own close only for a new need (`isNewNeed`) or a later run's board, and closed where nothing is left to show. Never throws. */
+async function paneSync(st: State, $: EngineInterface, where: string, isChange: boolean, isNewNeed = false): Promise<void> {
   try {
-    const isWanted = st.seen !== undefined && st.seen.board.kind !== 'absent';
-    const isUp = (await $.ui.panes()).some((pane) => pane.id === PANE);
-    if (isWanted === isUp) return;
+    const s = switchRead(await read($, SWITCH)), isWanted = hasBoard(st) || s.needs.length > 0;
+    const up = (await $.ui.panes()).find((pane) => pane.id === PANE);
+    // A new need asks again for a pane that waits undrawn or behind another's tab.
+    if (isWanted === (up !== undefined) && !(isNewNeed && up?.isShown === false)) return;
     if (!isWanted) await $.ui.close({ id: PANE });
     else {
-      if (!boardPaneAllowed(switchRead(await read($, SWITCH)), isChange)) return;
+      if (!boardPaneAllowed(s, isChange, isNewNeed)) return;
       // Unasked, Claude Code draws no pane on a narrow terminal, and the user would see nothing at all.
       if (!(await paneShow(st, $)) && isChange) $.ui.toast(BOARD_UNDRAWN);
     }
+    // The band says whether the pane holds the needs.
+    if (s.needs.length > 0) redraw(st, $, where);
     plog(st, $, 'info', isWanted ? 'pane-opened' : 'pane-closed', `the board's pane ${isWanted ? 'opened' : 'closed'}`, where);
   } catch (error) {
     fault(st, $, 'warning', 'board-pane-failed', where, error, `god-speed: opening or closing the board's pane failed: ${message(error)}`);
@@ -342,19 +353,32 @@ function redraw(st: State, $: EngineInterface, where: string): void {
   catch (error) { fault(st, $, 'warning', 'board-pane-stale', where, error, `god-speed: the pane may keep an old board: ${message(error)}`); }
 }
 
+/** Where the user finds the open needs now. */
+async function needsPlace(st: State, $: EngineInterface): Promise<NeedsPlace> {
+  try {
+    if (!(await $.ui.panes()).some((pane) => pane.id === PANE && pane.isPlaced && pane.isShown)) return 'closed';
+    return st.seat === 'dock' ? 'right' : 'panel';
+  } catch (error) {
+    faultOnce(st, $, 'board-pane-failed', 'ui.render', error, `god-speed: asking whether the pane is up failed, the band names the way in: ${message(error)}`);
+    return 'closed';
+  }
+}
+
 /** `/god-speed board`: the pane, opened whatever closed it. */
 async function paneOpen(st: State, $: EngineInterface): Promise<string> {
   await boardLook(st, $, 'command.run');
-  if (st.seen === undefined) return 'The board could not be looked at; the plugin log says why.';
-  if (st.seen.board.kind === 'absent') return 'No board in this chat yet: the model writes one while god speed is on.';
+  const hasNeeds = switchRead(await read($, SWITCH)).needs.length > 0;
+  if (st.seen === undefined && !hasNeeds) return 'The board could not be looked at; the plugin log says why.';
+  if (!hasBoard(st) && !hasNeeds) return 'No board in this chat yet: the model writes one while god speed is on.';
   try {
     await paneShow(st, $);
+    redraw(st, $, 'command.run');
     plog(st, $, 'info', 'pane-opened', "the user opened the board's pane", 'command.run');
   } catch (error) {
     fault(st, $, 'warning', 'board-pane-failed', 'command.run', error, `god-speed: opening the board's pane failed: ${message(error)}`);
-    return `The pane did not open; the board is ${st.seen.path}`;
+    return hasBoard(st) ? `The pane did not open; the board is ${st.seen!.path}` : 'The pane did not open; the plugin log says why.';
   }
-  return `The board is in the pane beside the chat: ${st.seen.path}`;
+  return hasBoard(st) ? `The board is in the panel: ${st.seen!.path}` : 'What needs you is in the panel.';
 }
 
 /** Whether the board's own name is a link, which would lead a write elsewhere; a name nothing stands at is none. */
@@ -371,7 +395,7 @@ async function needsAnnounce(st: State, $: EngineInterface, fresh: readonly Need
       const sent = await $.ui.notify(need.need, { title: NEEDS_TITLE });
       if (!sent.isSent) plog(st, $, 'info', 'need-unnotified', 'no native notification was sent', 'needsAnnounce', { reason: sent.reason });
     } catch (error) {
-      fault(st, $, 'warning', 'need-notify-failed', 'needsAnnounce', error, `god-speed: the notification of a need failed, it shows above the prompt all the same: ${message(error)}`);
+      fault(st, $, 'warning', 'need-notify-failed', 'needsAnnounce', error, `god-speed: the notification of a need failed, the pane shows it all the same: ${message(error)}`);
     }
   }
 }
@@ -592,6 +616,8 @@ export const register: Register = (on, config) => {
     const settled = answer as ReturnType<typeof needsCall>;
     if ('deny' in settled) return refused(st, $, 'need-refused', 'tool.run', settled.deny, { agentId: e.agentId });
     plog(st, $, 'info', 'needs', `${settled.next.needs.length} need(s) shown`, 'tool.run', { shown: settled.next.needs.length, fresh: settled.fresh.length });
+    // The open need shows whatever the notification does.
+    await paneSyncQueued(st, $, 'tool.run', settled.fresh.length > 0);
     await needsAnnounce(st, $, settled.fresh);
     return { result: settled.text, content: [{ type: 'text', text: settled.text }] };
   }).catch(($, e, next) => toolFailed(st, $, NEED_TOOL, next.error, TOOL_TEXT.needFailed));
@@ -734,21 +760,15 @@ export const register: Register = (on, config) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e);
     const s = switchRead(await read($, SWITCH));
-    const layout = bandLayout(s, { columns: e.props.bodyColumns, now: await $.clock.now(), frame: await read($, FRAME), isWorking: e.props.isWorking, motion: st.options.motion, mode: st.options.band });
-    const needs = needsLayout(s.needs, e.props.bodyColumns);
-    if (layout === null && needs === null) return next(e);
+    const place = s.needs.length === 0 ? 'closed' : await needsPlace(st, $);
+    const layout = bandLayout(s, { columns: e.props.bodyColumns, now: await $.clock.now(), frame: await read($, FRAME), isWorking: e.props.isWorking, motion: st.options.motion, mode: st.options.band, needsPlace: place });
+    if (layout === null) return next(e);
     const { Box, Button, Text } = $.ui.resolve(e);
     const gap = e.props.maxRows >= 2 ? 1 : 0;
-    // The needs stand over the band, in the theme's warning colour whatever `color` says.
-    const block = needs === null ? null : needs.map((row, at) => (
-      <Text key={`n${at}`} wrap="wrap">{row.map((piece, i) => <Text key={`p${i}`} bold={piece.tone === 'need'} dimColor={piece.tone === 'meanwhile'} color={inkOn('warning')} backgroundColor="warning">{piece.text}</Text>)}</Text>
-    ));
-    const under = (row: RenderElement) => (block === null ? row : <Box flexDirection="column" marginTop={gap}>{block}{row}</Box>);
-    const margin = block === null ? gap : 0;
-    if (layout === null) return <Box flexDirection="column" marginTop={gap}>{block}</Box>;
+    if (layout.kind === 'needs') return <Box flexDirection="row" marginTop={gap} paddingLeft={layout.indent}><Text bold color={st.options.color} wrap="truncate">{layout.text}</Text></Box>;
     if (layout.kind === 'off') {
-      return under(
-        <Box flexDirection="row" marginTop={margin} paddingLeft={layout.indent}>
+      return (
+        <Box flexDirection="row" marginTop={gap} paddingLeft={layout.indent}>
           <Button key="god-speed-on" plain onPress={() => bandPress(st, $, 'on')}>
             <Text dimColor wrap="truncate">{layout.text}</Text>
           </Button>
@@ -765,16 +785,16 @@ export const register: Register = (on, config) => {
     const facts = layout.facts.map((piece, i) => <Text key={`f${i}`} {...tone[piece.tone]} wrap="truncate">{piece.text}</Text>);
     // The model's outcome: the pill and its facts, pressed like the off row to turn god speed on again: one run of Text, all a button holds.
     if (layout.kind === 'outcome') {
-      return under(
-        <Box flexDirection="row" marginTop={margin}>
+      return (
+        <Box flexDirection="row" marginTop={gap}>
           <Button key="god-speed-on" plain onPress={() => bandPress(st, $, 'on')}>
             <Text wrap="truncate">{pill}{facts}</Text>
           </Button>
         </Box>
       );
     }
-    return under(
-      <Box flexDirection="row" marginTop={margin}>
+    return (
+      <Box flexDirection="row" marginTop={gap}>
         {pill}
         {facts}
         {layout.lift ? <Text key="lift-gap">{'  '}</Text> : null}
@@ -786,16 +806,39 @@ export const register: Register = (on, config) => {
     return next(e);
   });
 
-  // The board as Markdown, in the look of the model's own replies; a file it cannot show is one plain line.
+  // What only the user can give, then a rule, then the board as Markdown, in the look of the model's own replies; a file
+  // it cannot show is one plain line. With no need open the pane is the board alone.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Markdown, Text } = $.ui.resolve(e);
+    const { needs } = switchRead(await read($, SWITCH));
+    if (st.seat !== e.props.placement) {
+      st.seat = e.props.placement;
+      // The band names the pane's place.
+      if (needs.length > 0) redraw(st, $, 'ui.render');
+    }
     // A reloaded plugin draws before any start or tool call looked at the file.
     if (st.seen === undefined) await boardLook(st, $, 'ui.render');
-    if (st.seen === undefined) return <Box><Text wrap="wrap">The board could not be looked at; the plugin log says why.</Text></Box>;
-    const { board } = st.seen;
-    if (board.kind === 'absent') return <Box><Text dimColor>No board yet.</Text></Box>;
-    if (board.kind === 'fault') return <Box><Text wrap="wrap">{board.line}</Text></Box>;
-    return <Box flexDirection="column" width={e.props.bodyColumns}><Markdown text={board.text} /></Box>;
+    const board = st.seen?.board;
+    const plain = board === undefined ? 'The board could not be looked at; the plugin log says why.' : board.kind === 'fault' ? board.line : null;
+    const page = plain !== null ? <Text wrap="wrap">{plain}</Text> : board?.kind === 'text' ? <Markdown text={board.text} /> : null;
+    if (needs.length === 0) return <Box flexDirection="column" width={e.props.bodyColumns}>{page ?? <Text dimColor>No board yet.</Text>}</Box>;
+    const mark = needs.length > 1;
+    return (
+      <Box flexDirection="column" width={e.props.bodyColumns}>
+        <Box flexDirection="row"><Text bold color={st.options.color}>{`${NEEDS_DOT} Needs you`}</Text><Text dimColor>{`  ${needs.length}`}</Text></Box>
+        {needs.map(({ need, meanwhile }, at) => (
+          <Box key={`n${at}`} flexDirection="row" marginTop={1} paddingLeft={2} paddingRight={1}>
+            {mark ? <Box width={3} flexShrink={0}><Text dimColor>{String(at + 1)}</Text></Box> : null}
+            <Box flexDirection="column" flexGrow={1} flexShrink={1}>
+              <Text bold wrap="wrap">{need}</Text>
+              {meanwhile === undefined ? null : <Text dimColor wrap="wrap">{`Meanwhile: ${meanwhile}`}</Text>}
+            </Box>
+          </Box>
+        ))}
+        {page === null ? null : <Box marginTop={1} marginBottom={1}><Text color="subtle" wrap="truncate">{'─'.repeat(e.props.bodyColumns)}</Text></Box>}
+        {page}
+      </Box>
+    );
   }).catch(($, e, next) => {
     drawFailed(st, $, 'board', next.error);
     const { Box, Text } = $.ui.resolve(e);

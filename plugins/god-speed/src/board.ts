@@ -1,9 +1,10 @@
 // The board: one Markdown file per session that the model rewrites whole with its file tools, drawn in the pane at the
-// chat's right. Every rule is here: where the file is, which calls on it need no permission, what the pane draws of it,
-// when the pane opens, and when the model is reminded to rewrite it. The adapter reads the file and never writes it.
+// chat's right, under what only the user can give (src/needs.ts). Every rule is here: where the file is, which calls on it
+// need no permission, what the pane draws of it, when the pane opens, and when the model is reminded to rewrite it. The
+// adapter reads the file and never writes it.
 
 import { stateFilePath } from './state-file';
-import type { GodSpeed } from './switch';
+import type { GodSpeed } from '../contract';
 
 const BOARD_NAME = 'board.md';
 /** The largest board drawn: a page of about 25 short lines is a hundredth of it. */
@@ -37,9 +38,9 @@ export function boardText(raw: string): Board {
   return text === '' ? { kind: 'absent' } : { kind: 'text', text };
 }
 
-/** Whether the pane may open for a board: over the user's own close only when the board changes (`isChange`) in a run that began after it. */
-export function boardPaneAllowed(s: GodSpeed, isChange: boolean): boolean {
-  return s.paneClosedAt === null || (isChange && s.isOn && s.since !== null && s.since > s.paneClosedAt);
+/** Whether the pane may open: for a new need always; for a board over the user's own close only when it changes (`isChange`) in a run that began after it. */
+export function boardPaneAllowed(s: GodSpeed, isChange: boolean, isNewNeed = false): boolean {
+  return isNewNeed || s.paneClosedAt === null || (isChange && s.isOn && s.since !== null && s.since > s.paneClosedAt);
 }
 
 /**

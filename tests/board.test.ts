@@ -65,6 +65,7 @@ describe('board', () => {
     ['closed, god speed off, a change', switchOff(ON, 'model', T + 5), T + 1, true, false],
   ] as const)('the pane may open: %s', (_name, s, paneClosedAt, isChange, allowed) => {
     expect(boardPaneAllowed({ ...s, paneClosedAt }, isChange)).toBe(allowed);
+    expect(boardPaneAllowed({ ...s, paneClosedAt }, isChange, true)).toBe(true);
   });
 
   const FIRST = `god-speed: write the board ${PATH} now: the goal, where the work stands, what comes next.`;

@@ -33,7 +33,7 @@ export type GodSpeed = {
   board: string | null;
   /** Milliseconds since the epoch the user closed the board's pane; null while they did not. */
   paneClosedAt: number | null;
-  /** What only the user can give, as the model last listed it; shown above the prompt until it lists none. */
+  /** What only the user can give, as the model last listed it; shown over the board in the pane until it lists none. */
   needs: Need[];
   /** A compaction happened since the model last read `needs`: the list is told again. */
   needsRestate: boolean;

@@ -86,8 +86,15 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   const invalidated: string[] = [];
   // The panes up, and each open and close in order.
   const panes = new Set<string>();
+  // The next look at the panes answers only once this settles.
+  const hold: { panes?: Promise<void> | undefined } = {};
   const paneLog: string[] = [];
-  on('ui.panes', async () => ({ value: [...panes].map((id) => ({ id, title: 'Board', isShown: true, isFocused: false, isPlaced: true })) }) as never);
+  on('ui.panes', async () => {
+    const held = hold.panes;
+    hold.panes = undefined;
+    await held;
+    return { value: [...panes].map((id) => ({ id, title: 'Board', isShown: true, isFocused: false, isPlaced: !width.isNarrow })) } as never;
+  });
   on('ui.open', async (_$, e) => { panes.add(e.id); paneLog.push(`open ${e.id} ${e.title ?? ''}`); return { value: width.isNarrow ? { isPlaced: false, reason: 'unasked below 144 columns' } : { isPlaced: true } } as never; });
   on('ui.close', async (_$, e) => { panes.delete(e.id); paneLog.push(`close ${e.id} ${e.origin.kind}`); return { value: undefined } as never; });
   on('ui.invalidate', async (_$, e) => { invalidated.push(e.event); return { value: undefined } as never; });
@@ -117,10 +124,21 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   on('classic.SessionStart', async () => ({}));
   on('turn.start', async (_$, e) => ({ turnId: e.turnId }));
   on('turn.complete', async () => ({ text: '' }));
-  return { notified, clock, files, reads, toasts, statuses, tools, specs, prompts, screen, registered, rows, invalidated, api, looks: () => looks, panes, paneLog, width, session, readAll, put, odd, verdict, tool };
+  return { notified, clock, files, reads, toasts, statuses, tools, specs, prompts, screen, registered, rows, invalidated, api, looks: () => looks, panes, hold, paneLog, width, session, readAll, put, odd, verdict, tool };
 }
 
 type World = ReturnType<typeof world>;
+/** The user's own close of the pane. The kit raises none of a person's: the switch reads back as the plugin stores one, until it stores another. */
+function personCloses(on: On, w: World): { close: () => Promise<void> } {
+  let closedAt: number | null = null;
+  on('state.get', async (_$, e, next) => {
+    const got = await next(e) as { value: { value?: { isOn: boolean } } };
+    return (e.key === 'switch' && closedAt !== null && got.value.value !== undefined ? { value: { ...got.value, value: { ...got.value.value, paneClosedAt: closedAt } } } : got) as never;
+  });
+  on('state.set', async (_$, e, next) => { if (e.key === 'switch' && (e.value as { paneClosedAt: number | null }).paneClosedAt === null) closedAt = null; return next(e); });
+  return { close: async () => { closedAt = w.clock.now(); w.panes.delete('board'); w.paneLog.push('close board person'); } };
+}
+
 async function start($: Engine): Promise<void> {
   await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true });
 }
@@ -159,8 +177,8 @@ function nodesOf(tree: unknown): { text: string; props: Record<string, unknown> 
 }
 
 /** The pane as it draws now: `md:` before a Markdown's text, a Text's string as it is. */
-async function pane($: Engine): Promise<string[]> {
-  const ui = await $.ui.mount(PANE as never);
+async function pane($: Engine, placement: 'dock' | 'inline' = 'dock'): Promise<string[]> {
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement } } as never);
   const tree = await ui.drawn();
   await ui.unmount();
   const found: string[] = [];
@@ -385,7 +403,7 @@ describe('god speed', () => {
     await say($, 'god speed');
     expect(await $.tool.run({ tool: TOOL, reason: 'no status' } as never)).toEqual({ deny: 'god_speed_off needs a status: resolved, blocked, lifted or not-an-order.' });
     expect((await command($, 'status')).text).toBe('God speed is on: for <1m, 1 request.');
-    const text = `God speed is off. Rewrite the board ${BOARD} to its final state now: what is done, nothing still running, and every decision, assumption, skipped step and open question your report will name, since the user may read the board alone. Then write the report, leading with the decisions and open questions on the board; from the next request on, ask the user at forks again.`;
+    const text = `God speed is off. Rewrite the board ${BOARD} to its final state now: what is done, nothing still running, and every decision, assumption and skipped step your report will name, since the user may read the board alone. Then write the report, leading with the decisions and open questions; from the next request on, ask the user at forks again.`;
     expect(await $.tool.run({ tool: TOOL, status: 'resolved', reason: 'export built, 214 tests pass' } as never)).toEqual({ result: text, text, content: [{ type: 'text', text }] });
     expect(w.toasts).toEqual(['⚡ God speed on, turned on by you', '○ God speed off, resolved: export built, 214 tests pass']);
     expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"off","since":"${new Date(T0).toISOString()}","by":"model","status":"resolved","reason":"export built, 214 tests pass"}\n`);
@@ -755,7 +773,7 @@ describe('god speed', () => {
     const ask = { tool: 'AskUserQuestion', questions: [{ question: 'Which port?' }] };
     expect(await $.tool.call(ask as never)).toEqual({ result: 'output: god speed' });
     await say($, 'god speed');
-    expect(await $.tool.call(ask as never)).toEqual({ deny: 'God speed is on: decide this yourself and go on. A call the user reserved goes on the board, under what waits for their answer, with what you went on with, and what only they can give goes into god_speed_need at once; any other decision that changes what they get goes there with how to reverse it.' });
+    expect(await $.tool.call(ask as never)).toEqual({ deny: 'God speed is on: decide this yourself and go on. A call the user reserved and what only they can give go into god_speed_need at once, with what you went on with; any other decision that changes what they get goes on the board with how to reverse it.' });
     expect(await $.tool.call({ ...ask, agentId: 'a1' } as never)).toEqual({ result: 'output: god speed' });
     await $.tool.run({ tool: TOOL, reason: 'x' } as never);
     await $.tool.call({ tool: 'Skill', skill: 'god-speed' } as never);
@@ -829,14 +847,7 @@ describe('god speed', () => {
 
   test('a pane the user closed stays closed until the board changes in a later run, or /god-speed board', async ($, on) => {
     const w = world(on);
-    // The kit raises no close of a person's: the switch reads back as the plugin stores one, until it stores another.
-    let closedAt: number | null = null;
-    on('state.get', async (_$, e, next) => {
-      const got = await next(e) as { value: { value?: { isOn: boolean } } };
-      return (e.key === 'switch' && closedAt !== null && got.value.value !== undefined ? { value: { ...got.value, value: { ...got.value.value, paneClosedAt: closedAt } } } : got) as never;
-    });
-    on('state.set', async (_$, e, next) => { if (e.key === 'switch' && (e.value as { paneClosedAt: number | null }).paneClosedAt === null) closedAt = null; return next(e); });
-    const close = async () => { closedAt = w.clock.now(); w.panes.delete('board'); w.paneLog.push('close board person'); };
+    const { close } = personCloses(on, w);
     await start($);
     expect((await command($, 'board')).text).toBe('No board in this chat yet: the model writes one while god speed is on.');
     await say($, 'god speed');
@@ -855,7 +866,7 @@ describe('god speed', () => {
     await writes($, w, '# Next');
     expect(w.paneLog.slice(2)).toEqual(['open board Board']);
     await close();
-    expect((await command($, 'board')).text).toBe(`The board is in the pane beside the chat: ${BOARD}`);
+    expect((await command($, 'board')).text).toBe(`The board is in the panel: ${BOARD}`);
     expect(w.paneLog.slice(3)).toEqual(['close board person', 'open board Board']);
     // Opened by the user, it is as if never closed: a resume brings it back.
     w.panes.clear();
@@ -946,41 +957,121 @@ describe('god speed', () => {
     expect(w.rows.filter((r) => r.level === 'warning').map((r) => [r.event, r.detail])).toEqual([['board-look-failed', { error: 'god-speed: $.session.id: no session' }]]);
   });
 
-  test('a need is shown in a block over the band whatever the band option says, toasted and notified once, told with the next prompt, and gone only when cleared', async ($, on) => {
+  const needed = ($: Engine, needs: unknown) => $.tool.run({ tool: 'mcp__god-speed__god_speed_need', needs } as never);
+  const TWO = [{ need: 'Log in with gh auth login', meanwhile: 'writing the docs' }, { need: 'May I delete the old export folder?' }];
+  const RULE = '─'.repeat(40);
+  const TWO_DRAWN = ['● Needs you', '  2', '1', 'Log in with gh auth login', 'Meanwhile: writing the docs', '2', 'May I delete the old export folder?'];
+
+  test('a look that read the switch before a need was saved leaves the pane the need opened', async ($, on) => {
+    const w = world(on);
+    await start($);
+    let release = () => {};
+    w.hold.panes = new Promise<void>((resolve) => { release = resolve; });
+    const look = $.classic.SessionStart({ source: 'resume' });
+    while (w.hold.panes !== undefined) await Promise.resolve();
+    const call = needed($, TWO);
+    for (let turns = 0; turns < 2000 && !w.paneLog.includes('open board Board'); turns += 1) await Promise.resolve();
+    release();
+    await Promise.all([look, call]);
+    expect([w.paneLog, [...w.panes]]).toEqual([['open board Board'], ['board']]);
+  });
+
+  test('a need opens the pane with no board, is toasted and notified once, told with the next prompt, outlives the end, a compaction and a resume, and goes when cleared', async ($, on) => {
     const w = world(on, { GOD_SPEED_BAND: 'never' });
     await start($);
-    const need = (needs: unknown) => $.tool.run({ tool: 'mcp__god-speed__god_speed_need', needs } as never);
-    const block = async (columns = 120) => (await bandNodes($, columns)).map((n) => n.text.trim()).filter((text) => text !== '');
-    const two = [{ need: 'Log in with gh auth login', meanwhile: 'writing the docs' }, { need: 'May I delete the old export folder?' }];
-    const shown = ['NEEDS YOU (2)', '• Log in with gh auth login', '—\u00a0meanwhile: writing the docs', '• May I delete the old export folder?'];
-    const answer = "Shown above the user's prompt: 2 needs. The work goes on: do not wait for an answer.";
-    expect(await need(two)).toEqual({ result: answer, text: answer, content: [{ type: 'text', text: answer }] });
-    expect(await block()).toEqual(shown);
-    const bold = (await bandNodes($, 120)).find((n) => n.text.includes('NEEDS YOU'))!.props;
-    expect([bold.bold, bold.backgroundColor, bold.color]).toEqual([true, 'warning', 'inverseText']);
-    await need(two);
+    const answer = 'Listed for the user over the board: 2 needs. Leave them off the board. The work goes on: do not wait for an answer.';
+    expect(await needed($, TWO)).toEqual({ result: answer, text: answer, content: [{ type: 'text', text: answer }] });
+    expect(w.paneLog).toEqual(['open board Board']);
+    expect(await pane($)).toEqual(TWO_DRAWN);
+    expect(await band($)).toEqual(['● 2 need you, at the right']);
+    await needed($, TWO);
     expect(w.toasts).toEqual(['Needs you: Log in with gh auth login', 'Needs you: May I delete the old export folder?']);
     expect(w.notified).toEqual(['NEEDS YOU: Log in with gh auth login', 'NEEDS YOU: May I delete the old export folder?']);
     await say($, 'god speed');
-    expect((await lastContext(w))?.at(-1)).toBe('Still shown to the user as needed from them: (1) Log in with gh auth login (2) May I delete the old export folder? Where this answers one, apply it and send god_speed_need the list that is left ([] when none).');
+    expect((await lastContext(w))?.at(-1)).toBe('Still listed as needed from the user: (1) Log in with gh auth login (2) May I delete the old export folder? Where this answers one, apply it and send god_speed_need the list that is left ([] when none).');
     const ended = await $.tool.run({ tool: TOOL, status: 'resolved', reason: 'done' } as never) as { text: string };
     expect(ended.text.endsWith('open questions: (1) Log in with gh auth login (2) May I delete the old export folder?')).toBe(true);
     await $.classic.SessionStart({ source: 'compact' });
+    w.panes.clear();
     await $.classic.SessionStart({ source: 'resume' });
-    expect(await block()).toEqual(shown);
+    expect(w.paneLog).toEqual(['open board Board', 'open board Board']);
+    expect(await pane($)).toEqual(TWO_DRAWN);
     const after = await $.tool.call({ tool: 'Bash', command: 'x' } as never) as { context?: string[] };
-    expect(after.context?.filter((line) => line.startsWith('Still shown')).length).toBe(1);
-    expect((await block(10))[0]).toBe('NEEDS YOU');
-    expect(await need([{ need: 'x'.repeat(201) }])).toEqual({ deny: 'god_speed_need: need 1 is 201 characters; the most is 200. The list is unchanged.' });
-    expect(await block()).toEqual(shown);
-    await need([]);
-    expect(await block()).toEqual([]);
+    expect(after.context?.filter((line) => line.startsWith('Still listed')).length).toBe(1);
+    expect(await needed($, [{ need: 'x'.repeat(201) }])).toEqual({ deny: 'god_speed_need: need 1 is 201 characters; the most is 200. The list is unchanged.' });
+    expect(await pane($)).toEqual(TWO_DRAWN);
+    await needed($, []);
+    expect(w.paneLog.slice(2)).toEqual(['close board plugin']);
+    expect(await band($)).toEqual([]);
+    expect(await pane($)).toEqual(['No board yet.']);
     expect(w.toasts.filter((t) => t.startsWith('Needs you')).length).toBe(2);
     expect(w.notified.length).toBe(2);
     await end($);
     const told = w.rows.filter((r) => r.event === 'model-told').flatMap((r) => (r.detail as { lines: string[] }).lines);
-    expect(told.filter((line) => line.startsWith('Still shown')).length).toBeGreaterThan(1);
-    expect(told.filter((line) => line.includes('gh auth')).length).toBe(0);
+    expect(told.filter((line) => line.startsWith('Still listed')).length).toBeGreaterThan(1);
+    expect(JSON.stringify(w.rows).includes('gh auth')).toBe(false);
+  });
+
+  test('the pane draws the needs, a rule, then the board exactly as written; with none open, the board alone', async ($, on) => {
+    const w = world(on);
+    await start($);
+    await say($, 'god speed');
+    const board = '# Work\n\n## Waiting for your answer\n- May I delete the old export folder? Meanwhile: none';
+    await writes($, w, board);
+    expect(await pane($)).toEqual([`md:${board}`]);
+    await needed($, TWO);
+    expect(w.paneLog).toEqual(['open board Board']);
+    expect(await pane($)).toEqual([...TWO_DRAWN, RULE, `md:${board}`]);
+    await needed($, [TWO[1]]);
+    expect(await pane($)).toEqual(['● Needs you', '  1', 'May I delete the old export folder?', RULE, `md:${board}`]);
+    // The accent is on the heading alone; a need is bold in the text's own colour, its meanwhile dim.
+    await needed($, TWO);
+    const ui = await $.ui.mount(PANE as never);
+    const looks = nodesOf(await ui.drawn()).filter((n) => n.text !== '').map((n) => [n.text, n.props.color ?? null, n.props.bold === true, n.props.dimColor === true]);
+    await ui.unmount();
+    expect(looks).toEqual([['● Needs you', 'warning', true, false], ['  2', null, false, true], ['1', null, false, true], ['Log in with gh auth login', null, true, false], ['Meanwhile: writing the docs', null, false, true], ['2', null, false, true], ['May I delete the old export folder?', null, true, false], [RULE, 'subtle', false, false]]);
+    w.odd.set(BOARD, { deny: 'EACCES' });
+    await w.put(BOARD, '# Gone');
+    await $.tool.call({ tool: 'Bash', command: 'x' } as never);
+    expect((await pane($)).slice(0, 8)).toEqual([...TWO_DRAWN, RULE]);
+    expect((await pane($)).at(-1)?.startsWith('The board could not be read (')).toBe(true);
+  });
+
+  test('a new need opens a pane the user closed; the same, a shorter or an empty list never does, and the band names the way in', async ($, on) => {
+    const w = world(on);
+    const { close } = personCloses(on, w);
+    await start($);
+    await say($, 'god speed');
+    await needed($, TWO);
+    await writes($, w, '# One');
+    await close();
+    expect((await band($)).slice(3, 5)).toEqual([' ', '2 need you: /god-speed board']);
+    await needed($, TWO);
+    await needed($, [TWO[0]]);
+    await writes($, w, '# Two');
+    await $.classic.SessionStart({ source: 'resume' });
+    await needed($, []);
+    expect(w.paneLog).toEqual(['open board Board', 'close board person']);
+    await needed($, [TWO[0]]);
+    expect(w.paneLog.slice(2)).toEqual(['open board Board']);
+    expect((await band($)).slice(3, 5)).toEqual([' ', '1 needs you, in the panel']);
+    // Once drawn beside the chat, the band says where.
+    await pane($);
+    expect((await band($)).slice(3, 5)).toEqual([' ', '1 needs you, at the right']);
+  });
+
+  test('where the terminal draws no pane, the band names the way in, and /god-speed board opens the needs with no board', async ($, on) => {
+    const w = world(on);
+    w.width.isNarrow = true;
+    await start($);
+    await needed($, [TWO[0]]);
+    expect(await band($)).toEqual(['● 1 needs you: /god-speed board']);
+    expect(w.toasts).toEqual(['Needs you: Log in with gh auth login']);
+    w.width.isNarrow = false;
+    expect((await command($, 'board')).text).toBe('What needs you is in the panel.');
+    expect(await band($)).toEqual(['● 1 needs you, in the panel']);
+    expect(await pane($, 'inline')).toEqual(['● Needs you', '  1', 'Log in with gh auth login', 'Meanwhile: writing the docs']);
+    expect(await band($)).toEqual(['● 1 needs you, in the panel']);
   });
 
   test('a sub-agent is refused god_speed_need, and the main chat calls it unasked', async ($, on) => {

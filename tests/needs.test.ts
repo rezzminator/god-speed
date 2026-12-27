@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { bandLayout, cells, needsLayout, type NeedPiece } from '../plugins/god-speed/src/band';
 import { lineOwed, owedLines, promptContext } from '../plugins/god-speed/src/context';
 import { linesLogged, needsCall, needsUnread } from '../plugins/god-speed/src/needs';
 import { DEFAULT_PHRASE, phrasesCompile } from '../plugins/god-speed/src/phrase';
@@ -9,10 +8,10 @@ const LOGIN = { need: 'Log in with gh auth login', meanwhile: 'writing the docs'
 const PICK = { need: 'May I delete the old export folder?' };
 const OPEN: GodSpeed = { ...OFF, needs: [LOGIN, PICK] };
 const call = (s: GodSpeed, needs: unknown, agentId?: string) => needsCall(s, { needs, ...(agentId === undefined ? {} : { agentId }) });
-const SHOWN = (n: number, noun = 'needs') => `Shown above the user's prompt: ${n} ${noun}. The work goes on: do not wait for an answer.`;
+const SHOWN = (n: number, noun = 'needs') => `Listed for the user over the board: ${n} ${noun}. Leave ${n === 1 ? 'it' : 'them'} off the board. The work goes on: do not wait for an answer.`;
 const patterns = phrasesCompile([DEFAULT_PHRASE]).patterns;
 const BOARD = { path: '/s/board.x.md', hasBoard: false };
-const TOLD = 'Still shown to the user as needed from them: (1) Log in with gh auth login (2) May I delete the old export folder? Where this answers one, apply it and send god_speed_need the list that is left ([] when none).';
+const TOLD = 'Still listed as needed from the user: (1) Log in with gh auth login (2) May I delete the old export folder? Where this answers one, apply it and send god_speed_need the list that is left ([] when none).';
 
 describe('needs: the list', () => {
   it('takes the whole list, replaces it, and names only the new needs', () => {
@@ -22,7 +21,7 @@ describe('needs: the list', () => {
   });
 
   it('an empty list clears it, and the same list again changes nothing', () => {
-    expect(call(OPEN, [])).toEqual({ text: 'Cleared: nothing is shown as needed from the user. The work goes on.', next: OFF, fresh: [] });
+    expect(call(OPEN, [])).toEqual({ text: 'Cleared: nothing is listed as needed from the user. The work goes on.', next: OFF, fresh: [] });
     const same = call(OPEN, [LOGIN, PICK]);
     expect('next' in same && same.next === OPEN).toBe(true);
   });
@@ -74,16 +73,19 @@ describe('needs: kept', () => {
     const stored = { ...switchOn(OPEN, 'band', 1), needs: [LOGIN, {}, PICK] };
     expect(switchRead(stored).needs).toEqual([LOGIN, PICK]);
     expect(switchRead({ ...stored, isOn: 'yes' })).toEqual(OPEN);
+    expect(switchRead({ ...stored, isOn: 'yes', paneClosedAt: 7 })).toEqual({ ...OPEN, paneClosedAt: 7 });
     expect(switchRead({ ...stored, told: 'maybe' })).toEqual(OPEN);
     expect([needsUnread(stored), needsUnread({ needs: 'log in' }), needsUnread({ needs: Array.from({ length: 6 }, (_, i) => ({ need: `n${i}` })) }), needsUnread(OPEN), needsUnread(null)]).toEqual([1, 1, 1, 0, 0]);
   });
 
   it("god speed's end names the open needs, and only when there are any", () => {
     const on = switchOn(OPEN, 'band', 1);
-    const tail = " Only the user can give these, still shown above their prompt; put them first among your report's open questions: (1) Log in with gh auth login (2) May I delete the old export folder?";
-    for (const status of ['resolved', 'blocked', 'lifted', 'not-an-order']) {
+    const tail = " Only the user can give these, still listed as open; put them first among your report's open questions: (1) Log in with gh auth login (2) May I delete the old export folder?";
+    const ended = `God speed is off. Rewrite the board /s/board.x.md to its final state now: what is done, nothing still running, and every decision, assumption and skipped step your report will name, since the user may read the board alone. Then write the report, leading with the decisions and open questions; from the next request on, ask the user at forks again.${tail}`;
+    const lifted = `God speed is off. Ask the user at forks again.${tail}`;
+    for (const [status, text] of [['resolved', ended], ['blocked', ended], ['lifted', lifted], ['not-an-order', lifted]]) {
       const out = toolLift(on, { status, reason: 'r', now: 2 }, BOARD);
-      expect('text' in out ? out.text.endsWith(tail) : out).toBe(true);
+      expect('text' in out ? out.text : out).toBe(text);
     }
     const none = toolLift(switchOn(OFF, 'band', 1), { status: 'lifted', reason: 'r', now: 2 }, BOARD);
     expect('text' in none ? none.text : none).toBe('God speed is off. Ask the user at forks again.');
@@ -114,36 +116,6 @@ describe('needs: told to the model', () => {
     // A queued one may be pulled back: the list stays owed. The log keeps none of its texts.
     expect(say(summed, false, true).next.needsRestate).toBe(true);
     expect(say(summed, true).next.needsRestate).toBe(false);
-    expect(linesLogged([TOLD, 'a\nb'])).toEqual(['Still shown to the user as needed from them:', 'a']);
-  });
-});
-
-/** The block as the rows a person reads, the meanwhile text bracketed, each row's padding dropped. */
-const read = (rows: NeedPiece[][] | null) => rows?.map((row) => row.map((p) => (p.tone === 'meanwhile' ? `{${p.text}}` : p.text)).join('').trimEnd()) ?? null;
-
-describe('needs: the block', () => {
-  it.each([
-    [120, [' NEEDS YOU (2)', ' • Log in with gh auth login {—\u00a0meanwhile: writing the docs}', ' • May I delete the old export folder?']],
-    [30, [' NEEDS YOU (2)', ' • Log in with gh auth login', '   {—\u00a0meanwhile: writing the}', '   {docs}', ' • May I delete the old export', '   folder?']],
-    [10, [' NEEDS YOU', ' (2)', ' • Log in', '   with gh', '   auth', '   login', '   {—\u00a0meanw}', '   {hile:}', '   {writing}', '   {the}', '   {docs}', ' • May I', '   delete', '   the old', '   export', '   folder?']],
-  ])('at %i columns every word is there, wrapped, and every row fills the width', (columns, lines) => {
-    const rows = needsLayout([LOGIN, PICK], columns)!;
-    expect(read(rows)).toEqual(lines);
-    expect(rows.filter((row) => cells(row.map((p) => p.text).join('')) !== columns).length).toBe(0);
-  });
-
-  it.each([1, 2, 3, 0])('at %i columns every letter is there, the bullet left out', (columns) => {
-    const rows = needsLayout([{ need: 'ab 漢' }], columns)!;
-    expect(rows.map((row) => row.map((p) => p.text).join('').trim()).join('').replace(/\s/g, '')).toBe('NEEDSYOU(1)ab漢');
-  });
-
-  it('a wide character takes two cells, and no need means no block', () => {
-    expect([cells('⚡'), cells('漢字'), cells('ab')]).toEqual([2, 4, 2]);
-    expect(needsLayout([], 80)).toBeNull();
-  });
-
-  it('is not the band: it draws where the band draws nothing', () => {
-    expect(bandLayout(OPEN, { columns: 80, now: 0, frame: 0, isWorking: false, motion: true, mode: 'never' })).toBeNull();
-    expect(needsLayout(OPEN.needs, 80)).not.toBeNull();
+    expect(linesLogged([TOLD, 'a\nb'])).toEqual(['Still listed as needed from the user:', 'a']);
   });
 });

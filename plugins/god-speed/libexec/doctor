@@ -28,7 +28,7 @@ board-pane-stale|WARN|open it again with /god-speed board
 board-unreadable|WARN|make the named file readable, or have the model write it again
 board-unwatched|WARN|read the named cause; the pane follows the tool calls alone until the session restarts
 needs-unread|WARN|ask the model to list what it needs from you again
-need-notify-failed|WARN|read the named cause; the NEEDS YOU block above the prompt still shows the need
+need-notify-failed|WARN|read the named cause; the pane still shows the need: /god-speed board
 command-describe-stale|WARN|/god-speed still works; restart the session to refresh its menu line
 command-failed|FAIL|god speed is unchanged; use the band, or run /god-speed again
 command-register-failed|FAIL|reload the plugin (/reload-plugins); type the phrase meanwhile

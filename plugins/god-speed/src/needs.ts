@@ -2,7 +2,8 @@ import type { GodSpeed, Need } from '../contract';
 import { MEANWHILE_MAX, NEED_MAX, NEEDS_MAX, TOOL_TEXT } from './tools';
 
 // What only the user can give: the list the model sends whole, as the switch keeps it (with the transcript, so a
-// compaction and a resume bring it back), and every line that names it. Its block above the prompt: src/band.ts.
+// compaction and a resume bring it back), and every line that names it. The pane at the chat's right shows it first, over the
+// board; the band counts it (src/band.ts).
 
 export type { Need };
 
@@ -71,6 +72,9 @@ export function needsReport(needs: readonly Need[]): string {
 export function linesLogged(lines: readonly string[]): string[] {
   return lines.map((line) => (line.startsWith(TOOL_TEXT.needsOpenHead) ? TOOL_TEXT.needsOpenHead : line.split('\n')[0]!.slice(0, 160)));
 }
+
+/** The title of a need's native notification. */
+export const NEEDS_TITLE = 'NEEDS YOU';
 
 export function needToast(need: Need): string {
   return `Needs you: ${need.need}`;

@@ -1,4 +1,3 @@
-import type { Need } from './needs';
 import { agoText, durationText, endText, requestsText, type GodSpeed } from './switch';
 
 // The band above the prompt, laid out as plain data: one row in every state, never wrapped. On, the facts drop right
@@ -7,6 +6,8 @@ import { agoText, durationText, endText, requestsText, type GodSpeed } from './s
 // its hint drops first, then the reason shortens, then the facts drop right to left.
 // Off with nothing unread is one dim line: the hint drops first, then the note of the user's own lift
 // shortens.
+// Open needs come first in whichever row shows, before every other fact and the lift button. Where no band shows, or none
+// with room for them, they are a line of their own (`needs`).
 
 export type BandMode = 'always' | 'on' | 'never';
 export type TitlePiece = { text: string; lit: boolean };
@@ -16,9 +17,12 @@ export type Piece = { text: string; tone: Tone };
 export type BandOn = { kind: 'on'; trail: string; title: TitlePiece[]; cap: boolean; facts: Piece[]; lift: boolean };
 export type BandOutcome = { kind: 'outcome'; trail: string; title: TitlePiece[]; cap: boolean; facts: Piece[] };
 export type BandOff = { kind: 'off'; indent: number; text: string };
-export type BandView = { columns: number; now: number; frame: number; isWorking: boolean; motion: boolean; mode: BandMode };
+export type BandNeeds = { kind: 'needs'; indent: number; text: string };
+export type BandView = { columns: number; now: number; frame: number; isWorking: boolean; motion: boolean; mode: BandMode; needsPlace: NeedsPlace };
 
 export const TITLE = ' ↯ GOD SPEED ';
+/** Before the needs' own line, as `○` stands before the off row. */
+export const NEEDS_DOT = '●';
 export const LIFT_LABEL = 'lift';
 export const REMINDER = 'decides every fork, never asks';
 export const OFF_TEXT = '○ god speed off';
@@ -37,68 +41,16 @@ export function cells(text: string): number {
   return Array.from(text).reduce((n, ch) => n + (WIDE.test(ch) ? 2 : 1), 0);
 }
 
-// The block of what only the user can give, over the band: a title with the count, then each need in full with what the
-// work goes on with after it. Wrapped here, never cut, and every row padded to the width so the fill is one block.
-// It reads no band option: it draws while the list is not empty.
+/** Where the needs show: in the pane at the right, in the pane elsewhere on screen, or nowhere until the user opens it. */
+export type NeedsPlace = 'right' | 'panel' | 'closed';
 
-export type NeedPiece = { text: string; tone: 'need' | 'meanwhile' };
-export const NEEDS_TITLE = 'NEEDS YOU';
-
-/** `parts` word by word in rows of `width` cells, the first after `head`, the rest after `indent`; a longer word splits. */
-function wrapped(parts: readonly NeedPiece[], head: string, indent: string, width: number): NeedPiece[][] {
-  const lead = width > cells(head) + 1 ? head : '';
-  const rest = lead === '' ? '' : indent;
-  const rows: NeedPiece[][] = [];
-  let row: NeedPiece[] = [{ text: lead, tone: 'need' }], used = cells(lead), words = 0;
-  const add = (text: string, tone: NeedPiece['tone']): void => {
-    const last = row[row.length - 1]!;
-    if (last.tone === tone) last.text += text;
-    else row.push({ text, tone });
-    used += cells(text);
-  };
-  const close = (): void => {
-    if (used < width) add(' '.repeat(width - used), 'need');
-    rows.push(row.filter((piece) => piece.text !== ''));
-  };
-  const turn = (): void => {
-    close();
-    row = [{ text: rest, tone: 'need' }];
-    used = cells(rest);
-    words = 0;
-  };
-  for (const part of parts) {
-    for (let word of part.text.split(' ').filter((each) => each !== '')) {
-      if (words > 0 && used + 1 + cells(word) > width) turn();
-      const gap = words > 0 ? ' ' : '';
-      while (used + cells(gap + word) > width) {
-        const chars = Array.from(word);
-        let fits = 1;
-        while (fits < chars.length && used + cells(chars.slice(0, fits + 1).join('')) <= width) fits += 1;
-        add(chars.slice(0, fits).join(''), part.tone);
-        words += 1;
-        word = chars.slice(fits).join('');
-        if (word === '') break;
-        turn();
-      }
-      if (word === '') continue;
-      // The space before a word stays in the tone before it.
-      if (words > 0) add(' ', row[row.length - 1]!.tone);
-      add(word, part.tone);
-      words += 1;
-    }
-  }
-  close();
-  return rows;
-}
-
-/** The block's rows, or null with nothing needed. */
-export function needsLayout(needs: readonly Need[], columns: number): NeedPiece[][] | null {
-  if (needs.length === 0) return null;
-  const width = Math.max(1, columns);
-  return [
-    ...wrapped([{ text: `${NEEDS_TITLE} (${needs.length})`, tone: 'need' }], ' ', ' ', width),
-    ...needs.flatMap(({ need, meanwhile }) => wrapped([{ text: need, tone: 'need' }, ...(meanwhile === undefined ? [] : [{ text: `—\u00a0meanwhile: ${meanwhile}`, tone: 'meanwhile' as const }])], ' • ', '   ', width)),
-  ];
+/** The needs in one line, whole and its shorter forms (the last is the count alone), or null with none open: how many, and where they are or the way in. */
+export function needsMention(count: number, place: NeedsPlace): { whole: string; shorter: string[] } | null {
+  if (count === 0) return null;
+  const short = `${count} ${count === 1 ? 'needs' : 'need'} you`;
+  // With the pane closed the way in outlives the words.
+  const shorter = place === 'closed' ? [`${count}: /god-speed board`, short] : [short];
+  return { whole: short + { right: ', at the right', panel: ', in the panel', closed: ': /god-speed board' }[place], shorter };
 }
 
 /** The fade into the pill, and its mirror out of it. */
@@ -155,12 +107,12 @@ function factsFit(wanted: Piece[], room: number): { facts: Piece[]; room: number
 }
 
 /** The model's outcome in the pill's shape: off, the status and when, the reason, the hint. */
-function outcomeLayout(s: GodSpeed, since: number, width: number, view: BandView): BandOutcome {
+function outcomeLayout(s: GodSpeed, since: number, width: number, view: BandView, open: readonly Piece[]): BandOutcome {
   const title = titlePieces(0, false);
   if (width < HEAD_CELLS) return { kind: 'outcome', trail: '', title, cap: false, facts: [] };
   const row = (facts: Piece[]): BandOutcome => ({ kind: 'outcome', trail: TRAIL_STILL, title, cap: true, facts });
   const statusTone: Tone = s.status === 'resolved' ? 'success' : s.status === 'blocked' ? 'error' : 'strong';
-  const head = factsFit([{ text: 'off', tone: 'strong' }, { text: `${endText(s)} ${agoText(since, view.now)}`, tone: statusTone }], width - HEAD_CELLS);
+  const head = factsFit([...open, { text: 'off', tone: 'strong' }, { text: `${endText(s)} ${agoText(since, view.now)}`, tone: statusTone }], width - HEAD_CELLS);
   if (!head.isWhole) return row(head.facts);
   const facts = head.facts, reason = s.reason ?? '', reasonRoom = head.room - cells(SEP);
   const hint: Piece[] = [{ text: SEP, tone: 'sep' }, { text: OFF_HINT, tone: 'quiet' }];
@@ -173,23 +125,36 @@ function outcomeLayout(s: GodSpeed, since: number, width: number, view: BandView
   return row(cells(SEP + OFF_HINT) <= reasonRoom - cells(reason) ? [...facts, ...hint] : facts);
 }
 
+/** The needs on a line of their own, cut only where not even the count fits. */
+function needsLayout(whole: string, shorter: readonly string[], width: number): BandNeeds {
+  const indent = width >= cells(`${NEEDS_DOT} ${whole}`) + OFF_INDENT ? OFF_INDENT : 0;
+  const form = [whole, ...shorter].find((text) => cells(`${NEEDS_DOT} ${text}`) <= width) ?? shorter[shorter.length - 1]!;
+  return { kind: 'needs', indent, text: `${NEEDS_DOT} ${form}` };
+}
+
 /** The row, or null where the band shows nothing for this state. */
-export function bandLayout(s: GodSpeed, view: BandView): BandOn | BandOutcome | BandOff | null {
-  if (view.mode === 'never' || (view.mode === 'on' && !s.isOn && !outcomeShows(s))) return null;
-  const width = Math.max(0, view.columns);
+export function bandLayout(s: GodSpeed, view: BandView): BandOn | BandOutcome | BandOff | BandNeeds | null {
+  const width = Math.max(0, view.columns), needs = needsMention(s.needs.length, view.needsPlace);
+  const isBand = view.mode !== 'never' && (s.isOn || outcomeShows(s));
+  if (needs !== null && (!isBand || width < HEAD_CELLS + 1 + cells(needs.whole))) return needsLayout(needs.whole, needs.shorter, width);
+  if (!isBand && view.mode !== 'always') return null;
+  // The room the needs take of the row, and the fact they are: the way in outlives the lift button.
+  const open: Piece[] = needs === null ? [] : [{ text: needs.whole, tone: 'strong' }];
+  const held = open.reduce((n, piece) => n + 1 + cells(piece.text), 0);
   if (s.isOn) {
     const sweeping = view.isWorking && view.motion;
     const title = titlePieces(view.frame, sweeping);
     if (width < HEAD_CELLS) return { kind: 'on', trail: '', title, cap: false, facts: [], lift: false };
-    const lift = width >= HEAD_CELLS + LIFT_CELLS;
+    const lift = width >= HEAD_CELLS + held + LIFT_CELLS;
     const { facts } = factsFit([
+      ...open,
       { text: `on ${s.since === null ? '<1m' : durationText(s.since, view.now)}`, tone: 'strong' },
       { text: requestsText(s.requests), tone: 'plain' },
       { text: REMINDER, tone: 'quiet' },
-    ], lift ? width - HEAD_CELLS - LIFT_CELLS : 0);
+    ], lift ? width - HEAD_CELLS - LIFT_CELLS : held);
     return { kind: 'on', trail: trailAt(view.frame, sweeping), title, cap: true, facts, lift };
   }
-  if (outcomeShows(s) && s.since !== null) return outcomeLayout(s, s.since, width, view);
+  if (outcomeShows(s) && s.since !== null) return outcomeLayout(s, s.since, width, view, open);
   const note = liftNote(s, view.now);
   const base = note === undefined ? OFF_TEXT : OFF_TEXT + SEP + note;
   const indent = width >= cells(OFF_TEXT) + OFF_INDENT ? OFF_INDENT : 0;

@@ -5,15 +5,18 @@ which the model decides every fork and never stops to ask. Only the user
 turns it on: their own typed prompt holding the phrase, `/god-speed on` or
 bare `/god-speed` while off, a press on the band above the prompt. No tool of
 the model's turns it on: `god_speed_off` ends it, and `god_speed_need` lists
-what only the user can give, shown above the prompt until the model clears it,
-god speed on or off. Under god speed the model keeps a board for the absent
+what only the user can give at the top of the board's pane, above the board,
+until the model clears it, god speed on or off; above the prompt stays one
+short mention with the count. Under god speed the model keeps a board for the absent
 user: one Markdown file per session beside the state file,
 `board.{session}.md`, which it rewrites whole with its ordinary file tools and
 the plugin only reads. The `Board` pane beside the chat
-opens at its first content, or a toast names `/god-speed board` where the
-terminal is too narrow, and draws every rewrite, whoever made it.
+opens at the board's first content, and at each new need even after the user
+closed it; it draws every rewrite, whoever made it. Where the terminal is too
+narrow, `/god-speed board` is named by a toast for the board, by the mention
+for a need.
 The user answers in words, in chat. A main-chat `AskUserQuestion` under god
-speed is refused and points at the board.
+speed is refused and points at `god_speed_need` and the board.
 By default the band shows while god speed is on; while off, it shows only the
 model's outcome (option `band` in
 `plugins/god-speed/.claude-plugin/plugin.json`). The same law ships as the standalone
@@ -25,7 +28,7 @@ skill `SKILL.md` for Claude Code, Codex and OpenCode.
 - `plugins/god-speed/`: everything that installs, and nothing else — the directory scans only this folder, so dev files never go in it; `tests/` there is the exception `claude plugin test` requires.
 - `plugins/god-speed/law/SKILL.md`: the law's one source; the hooks read its body from the plugin root. The repo-root `SKILL.md` is its byte-equal copy for skill-only installs; the plugin has no `skills/` directory.
 - `plugins/god-speed/hooks/god-speed.tsx`: the one hooks module `hooks.json` loads, a thin adapter over `plugins/god-speed/src/`.
-- `plugins/god-speed/src/`: every decision, pure and unit-tested, one file per concern; `tools.ts` holds both tools' definitions and every line they answer the model, `needs.ts` the list of what only the user can give and each line built from it, its block laid out in `band.ts`, `board.ts` everything about the board: its path, the permission it needs, what the pane draws, when the pane opens, when the model is reminded; root `tests/` holds one vitest file per concern.
+- `plugins/god-speed/src/`: every decision, pure and unit-tested, one file per concern; `tools.ts` holds both tools' definitions and every line they answer the model, `needs.ts` the list of what only the user can give and each line built from it, its mention above the prompt laid out in `band.ts`, `board.ts` everything about the board: its path, the permission it needs, what the pane draws, when the pane opens, when the model is reminded; root `tests/` holds one vitest file per concern.
 - `plugins/god-speed/contract.d.ts`: the switch the host keeps with the transcript, declared for `$.state`; `plugin.json` names it in `types`, `plugins/god-speed/src/switch.ts` takes its types from it, and it imports nothing.
 - `plugins/god-speed/tests/`: the function-hook tests on the `claude plugin test` kit; `lines.ts` there reads a drawn tree as lines.
 - `plugins/god-speed/libexec/doctor`: reads the plugin log and prints one line per check.

@@ -71,7 +71,7 @@ describe('switch', () => {
     expect(toolLift(ON, { status: 'lifted', reason: long, now: T + 9 }, BOARD)).toEqual({ text: 'God speed is off. Ask the user at forks again.', next: { ...ENDED, reason: 'r'.repeat(200), status: 'lifted' } });
   });
 
-  const REPORT = 'God speed is off. Rewrite the board /s/board.x.md to its final state now: what is done, nothing still running, and every decision, assumption, skipped step and open question your report will name, since the user may read the board alone. Then write the report, leading with the decisions and open questions on the board; from the next request on, ask the user at forks again.';
+  const REPORT = 'God speed is off. Rewrite the board /s/board.x.md to its final state now: what is done, nothing still running, and every decision, assumption and skipped step your report will name, since the user may read the board alone. Then write the report, leading with the decisions and open questions; from the next request on, ask the user at forks again.';
   const LIFTED = 'God speed is off. Ask the user at forks again.';
   it.each([
     ['resolved', true, REPORT],

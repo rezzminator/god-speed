@@ -4,7 +4,7 @@ import { OFF, switchAnswered, switchOff, switchOn, type GodSpeed } from '../plug
 
 const T = 10_000_000;
 const ON: GodSpeed = { ...switchOn(OFF, 'prompt', T), requests: 3, told: 'on', hasLaw: true };
-const view = (columns: number, extra: Partial<BandView> = {}): BandView => ({ columns, now: T + 12 * 60_000, frame: 0, isWorking: false, motion: true, mode: 'always', ...extra });
+const view = (columns: number, extra: Partial<BandView> = {}): BandView => ({ columns, now: T + 12 * 60_000, frame: 0, isWorking: false, motion: true, mode: 'always', needsPlace: 'closed', ...extra });
 const still = [{ text: ' ↯ GOD SPEED ', lit: false }];
 
 describe('band', () => {
@@ -24,6 +24,44 @@ describe('band', () => {
     const out = bandLayout(ON, view(columns));
     expect(out).toEqual({ kind: 'on', trail: head ? '  ░▒▓' : '', title: still, cap: head, facts, lift });
     if (out?.kind === 'on' && columns >= 21) expect(cells(out.trail + out.title.map((p) => p.text).join('') + '▓▒░' + out.facts.map((p) => p.text).join('')) + (lift ? 10 : 0)).toBeLessThanOrEqual(columns);
+  });
+
+  // The needs take 28 cells with the way in, 24 where the pane is up; the pill takes 21 and the lift button 10.
+  const two = [{ need: 'a' }, { need: 'b' }];
+  const way = [t(' ', 'sep'), t('2 need you: /god-speed board', 'strong')];
+  const then = (facts: Piece[]) => [t(' · ', 'sep'), ...facts.slice(1)];
+  it.each([
+    [120, 'closed', [...way, ...then(on12), ...req3, ...rem], true],
+    [60, 'closed', way, true],
+    [59, 'closed', way, false],
+    [50, 'closed', way, false],
+    [69, 'closed', [...way, ...then(on12)], true],
+    [68, 'closed', way, true],
+    [56, 'right', [t(' ', 'sep'), t('2 need you, at the right', 'strong')], true],
+    [55, 'panel', [t(' ', 'sep'), t('2 need you, in the panel', 'strong')], false],
+  ] as const)('on with needs at %i columns, the pane %s: they come first and outlive the lift button', (columns, needsPlace, facts, lift) => {
+    expect(bandLayout({ ...ON, needs: two }, view(columns, { needsPlace }))).toEqual({ kind: 'on', trail: '  ░▒▓', title: still, cap: true, facts, lift });
+  });
+
+  it.each([
+    ['on, no room beside the pill', ON, 49, 'always', 2, '● 2 need you: /god-speed board'],
+    ['indented to its last cell', OFF, 32, 'on', 2, '● 2 need you: /god-speed board'],
+    ['one cell under', OFF, 31, 'on', 0, '● 2 need you: /god-speed board'],
+    ['whole to its last cell', OFF, 30, 'on', 0, '● 2 need you: /god-speed board'],
+    ['the count and the way in', OFF, 29, 'on', 0, '● 2: /god-speed board'],
+    ['the way in to its last cell', OFF, 21, 'on', 0, '● 2: /god-speed board'],
+    ['the count alone', OFF, 20, 'on', 0, '● 2 need you'],
+    ['no width', OFF, 0, 'on', 0, '● 2 need you'],
+    ['on, the band never drawn', ON, 120, 'never', 2, '● 2 need you: /god-speed board'],
+    ['off, the band in both states', OFF, 120, 'always', 2, '● 2 need you: /god-speed board'],
+  ] as const)('needs on a line of their own: %s', (_name, s, columns, mode, indent, text) => {
+    expect(bandLayout({ ...s, needs: two }, view(columns, { mode }))).toEqual({ kind: 'needs', indent, text });
+  });
+
+  it('one need reads in the singular, and an end with needs open names them before its outcome', () => {
+    expect(bandLayout({ ...OFF, needs: [{ need: 'a' }] }, view(80, { needsPlace: 'right' }))).toEqual({ kind: 'needs', indent: 2, text: '● 1 needs you, at the right' });
+    const ended = bandLayout({ ...switchOff(ON, 'model', T, 'all 12 tests pass', 'resolved'), needs: two }, view(120, { now: T, needsPlace: 'right' }));
+    expect(ended?.kind === 'outcome' ? ended.facts.map((p) => p.text).join('') : ended).toBe(' 2 need you, at the right · off · resolved just now · all 12 tests pass');
   });
 
   it('moves the trail only while sweeping, always five cells', () => {

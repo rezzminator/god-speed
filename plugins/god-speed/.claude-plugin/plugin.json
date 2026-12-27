@@ -30,7 +30,7 @@
     "band": {
       "type": "string",
       "title": "band: when the row above the prompt shows",
-      "description": "on: while god speed is on, and while off only for the model's outcome; always: in both states (on in its colour, off one dim row); never: no row. The NEEDS YOU block of what only you can give draws whatever this says.",
+      "description": "on: while god speed is on, and while off only for the model's outcome; always: in both states (on in its colour, off one dim row); never: no row. A line counting what needs you shows whatever this says.",
       "default": "on"
     },
     "color": {

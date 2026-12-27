@@ -39,7 +39,7 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: NEED_TOOL,
-    description: 'Lists needs above the prompt — call the moment the work needs an answer, login, permission or approval only the user can give, and again as each is given. Send the whole list, [] once nothing is left; never wait, the work goes on. Example: {"needs": [{"need": "Run `gh auth login`", "meanwhile": "writing the docs"}]}. Returns how many are shown; a refusal says why and keeps the old list. Not for a fork you can settle → decide it.',
+    description: 'Lists needs above the board, never on it too — call the moment the work needs an answer, login, permission or approval only the user can give, and again as each is given. Send the whole list, [] once nothing is left; never wait, the work goes on. Example: {"needs": [{"need": "Run `gh auth login`", "meanwhile": "writing the docs"}]}. Returns how many are shown; a refusal says why and keeps the old list. Not for a fork you can settle → decide it.',
     isDeferred: false,
     inputSchema: {
       type: 'object',
@@ -72,7 +72,7 @@ export const TOOL_TEXT = {
   offAlready: 'God speed is already off; nothing changed.',
   offLifted: 'God speed is off. Ask the user at forks again.',
   /** The end with the work: the board's last rewrite, then the report. */
-  offReport: (board: string): string => `God speed is off. Rewrite the board ${board} to its final state now: what is done, nothing still running, and every decision, assumption, skipped step and open question your report will name, since the user may read the board alone. Then write the report, leading with the decisions and open questions on the board; from the next request on, ask the user at forks again.`,
+  offReport: (board: string): string => `God speed is off. Rewrite the board ${board} to its final state now: what is done, nothing still running, and every decision, assumption and skipped step your report will name, since the user may read the board alone. Then write the report, leading with the decisions and open questions; from the next request on, ask the user at forks again.`,
   /** An end on the user's word, while a board shows how far the work got. */
   offLiftedBoard: (board: string): string => `God speed is off. Rewrite the board ${board} once more, to where the work stops; then ask the user at forks again.`,
   offFailed: 'god-speed: ending failed; god speed may still be on. Tell the user.',
@@ -84,12 +84,12 @@ export const TOOL_TEXT = {
   meanwhileNotText: (at: number): string => `${NEED_TOOL}: need ${at}'s meanwhile is not text. The list is unchanged.`,
   needLong: (at: number, chars: number): string => `${NEED_TOOL}: need ${at} is ${chars} characters; the most is ${NEED_MAX}. The list is unchanged.`,
   meanwhileLong: (at: number, chars: number): string => `${NEED_TOOL}: need ${at}'s meanwhile is ${chars} characters; the most is ${MEANWHILE_MAX}. The list is unchanged.`,
-  needsShown: (n: number): string => `Shown above the user's prompt: ${n} ${n === 1 ? 'need' : 'needs'}. The work goes on: do not wait for an answer.`,
-  needsCleared: 'Cleared: nothing is shown as needed from the user. The work goes on.',
-  needsOpenHead: 'Still shown to the user as needed from them:',
+  needsShown: (n: number): string => `Listed for the user over the board: ${n} ${n === 1 ? 'need' : 'needs'}. Leave ${n === 1 ? 'it' : 'them'} off the board. The work goes on: do not wait for an answer.`,
+  needsCleared: 'Cleared: nothing is listed as needed from the user. The work goes on.',
+  needsOpenHead: 'Still listed as needed from the user:',
   needsOpen: (list: string): string => `${TOOL_TEXT.needsOpenHead} ${list} Where this answers one, apply it and send ${NEED_TOOL} the list that is left ([] when none).`,
-  needsReport: (list: string): string => `Only the user can give these, still shown above their prompt; put them first among your report's open questions: ${list}`,
+  needsReport: (list: string): string => `Only the user can give these, still listed as open; put them first among your report's open questions: ${list}`,
   needFailed: 'god-speed: listing what you need from the user failed; say it in your report instead.',
 
-  ask: 'God speed is on: decide this yourself and go on. A call the user reserved goes on the board, under what waits for their answer, with what you went on with, and what only they can give goes into god_speed_need at once; any other decision that changes what they get goes there with how to reverse it.',
+  ask: 'God speed is on: decide this yourself and go on. A call the user reserved and what only they can give go into god_speed_need at once, with what you went on with; any other decision that changes what they get goes on the board with how to reverse it.',
 } as const;
