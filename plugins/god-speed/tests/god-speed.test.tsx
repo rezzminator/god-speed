@@ -72,9 +72,9 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   });
   // `isNameless`: the session id cannot be read, so nothing kept per session can.
   // `isUnbound`: Claude Code has no session bound, as at a start not yet mounted or a chat leaving.
-  const session = { isNameless: false, isUnbound: false, isRefusing: false };
+  const session = { id: 'sess-1', isNameless: false, isUnbound: false, isRefusing: false };
   const unbound = { deny: 'no session is bound in this process' };
-  on('session.id', async () => (session.isNameless ? { deny: 'no session' } : { value: 'sess-1' }) as never);
+  on('session.id', async () => (session.isNameless ? { deny: 'no session' } : { value: session.id }) as never);
   on('session.root', async () => ({ value: '/w' }) as never);
   on('session.info', async () => ({ value: { transcriptPath: TRANSCRIPT } }) as never);
   on('ui.toast', async (_$, e) => { toasts.push(e.text ?? ''); return { value: undefined } as never; });
@@ -104,7 +104,9 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   on('session.end', async (_$, e) => ({ sessionId: e.sessionId }));
   on('prompt.submit', async (_$, e) => { prompts.push({ text: e.text, context: e.context }); return { text: e.text, ...(e.context === undefined ? {} : { context: e.context }) }; });
   // A tool's own result that names the phrase: text in a result never turns god speed on.
-  on('tool.call', async () => ({ result: 'output: god speed' }) as never);
+  // `tool.answer`: what the tool itself answers, an errored result's too.
+  const tool: { answer: Record<string, unknown> } = { answer: { result: 'output: god speed' } };
+  on('tool.call', async () => ({ ...tool.answer }) as never);
   // The verdict beneath: what Claude Code's own mode, rules and hooks decided.
   const verdict: { answer: Record<string, unknown> } = { answer: { decision: 'allow' } };
   on('tool.check', async () => ({ ...verdict.answer }) as never);
@@ -113,7 +115,7 @@ function world(on: On, env: Record<string, string> = {}, held?: readonly Command
   on('classic.SessionStart', async () => ({}));
   on('turn.start', async (_$, e) => ({ turnId: e.turnId }));
   on('turn.complete', async () => ({ text: '' }));
-  return { clock, files, reads, toasts, statuses, tools, specs, prompts, screen, registered, rows, invalidated, api, looks: () => looks, panes, paneLog, width, session, readAll, put, odd, verdict };
+  return { clock, files, reads, toasts, statuses, tools, specs, prompts, screen, registered, rows, invalidated, api, looks: () => looks, panes, paneLog, width, session, readAll, put, odd, verdict, tool };
 }
 
 type World = ReturnType<typeof world>;
@@ -381,7 +383,7 @@ describe('god speed', () => {
     await say($, 'god speed');
     expect(await $.tool.run({ tool: TOOL, reason: 'no status' } as never)).toEqual({ deny: 'god_speed_off needs a status: resolved, blocked, lifted or not-an-order.' });
     expect((await command($, 'status')).text).toBe('God speed is on: for <1m, 1 request.');
-    const text = `God speed is off. Rewrite the board ${BOARD} to its final state now: what is done, nothing still running. Then write the report, leading with the decisions and open questions on the board; from the next request on, ask the user at forks again.`;
+    const text = `God speed is off. Rewrite the board ${BOARD} to its final state now: what is done, nothing still running, and every decision, assumption, skipped step and open question your report will name, since the user may read the board alone. Then write the report, leading with the decisions and open questions on the board; from the next request on, ask the user at forks again.`;
     expect(await $.tool.run({ tool: TOOL, status: 'resolved', reason: 'export built, 214 tests pass' } as never)).toEqual({ result: text, text, content: [{ type: 'text', text }] });
     expect(w.toasts).toEqual(['⚡ God speed on, turned on by you', '○ God speed off, resolved: export built, 214 tests pass']);
     expect(w.files.get(STATE_FILE)).toBe(`{"version":1,"state":"off","since":"${new Date(T0).toISOString()}","by":"model","status":"resolved","reason":"export built, 214 tests pass"}\n`);
@@ -475,6 +477,31 @@ describe('god speed', () => {
       await $.turn.start({ text: 'x', turnId: 't2' });
       expect((await command($, 'status')).text).toBe('God speed is on: for <1m, 1 request.');
     });
+
+    test('a prompt still held when the session ends does not turn the next session on', async ($, on) => {
+      const w = world(on);
+      await start($);
+      await queued($, 'god speed');
+      w.files.set(TRANSCRIPT, queueRecord('enqueue', T0, 'god speed'));
+      await end($);
+      await w.clock.advance(120000);
+      await start($);
+      await $.turn.start({ text: 'x', turnId: 't2' });
+      expect((await command($, 'status')).text).toBe('God speed is off.');
+    });
+
+    for (const [name, isRefused, logged] of [['after the switch moved', false, ['on', 'prompt-settled']], ['never when the switch refuses the write', true, ['prompt-failed']]] as const) {
+      test(`a taken-in prompt is logged ${name}`, async ($, on) => {
+        const w = world(on);
+        on('state.set', async (_$, e, next) => (isRefused && e.key === 'switch' ? ({ deny: 'no state' } as never) : next(e)));
+        await start($);
+        await queued($, 'god speed');
+        w.files.set(TRANSCRIPT, [queueRecord('enqueue', T0, 'god speed'), queueRecord('remove', T0 + 1500, 'god speed')].join('\n'));
+        await $.turn.start({ text: 'x', turnId: 't2' });
+        await end($);
+        expect(w.rows.map((r) => r.event).filter((event) => ['on', 'prompt-settled', 'prompt-failed'].includes(event))).toEqual([...logged]);
+      });
+    }
   });
 
   test('a sub-agent is not shown the tool and is refused when it calls it', async ($, on) => {
@@ -581,32 +608,78 @@ describe('god speed', () => {
     expect(w.looks()).toBe(1);
   });
 
-  test('the board is asked for at a run\'s third tool result, then once it stood still, never of a sub-agent or while off', async ($, on) => {
+  test('the board is asked for at a run\'s third tool result, then after three results or a minute, half as often each time unanswered, never of a sub-agent or while off', async ($, on) => {
     const w = world(on);
     const REPLY = { result: 'output: god speed' }, ls = (agentId?: string) => $.tool.call({ tool: 'Bash', command: 'ls', ...(agentId === undefined ? {} : { agentId }) } as never);
+    const quiet = async (times: number) => { for (let i = 0; i < times; i += 1) expect(await ls()).toEqual(REPLY); };
+    const told = (line: string) => ({ ...REPLY, context: [line] });
+    const written = (n: number) => told(`god-speed: ${n} results since the board was last written. Where a part is finished or something is decided that it does not show yet, rewrite it whole before the next part: ${BOARD}`);
     await start($);
-    expect(await ls()).toEqual(REPLY);
+    await quiet(1);
     await say($, 'god speed');
-    const asked = async () => { for (const reply of [REPLY, REPLY, { ...REPLY, context: [REMIND] }, REPLY]) expect(await ls()).toEqual(reply); };
+    const asked = async () => { await quiet(2); expect(await ls()).toEqual(told(REMIND)); };
     expect(await ls('a1')).toEqual(REPLY);
     await asked();
-    await w.clock.advance(60_000);
+    await quiet(2);
+    expect(await ls()).toEqual(told(`god-speed: this run still has no board: write ${BOARD}`));
     expect(await writes($, w, '# Export')).toBeUndefined();
-    await w.clock.advance(60_000);
     // The writing call itself is the first result since the change.
-    for (let i = 0; i < 3; i += 1) expect(await ls()).toEqual(REPLY);
+    await quiet(1);
     expect(await ls('a1')).toEqual(REPLY);
-    const still = (minutes: number) => ({ ...REPLY, context: [`god-speed: the board has stood still for ${minutes} min. Where a line on it is no longer true, or something done or decided is missing, rewrite it whole: ${BOARD}`] });
-    expect(await ls()).toEqual(still(1));
-    expect(await ls()).toEqual(REPLY);
-    await w.clock.advance(10 * 60_000);
-    expect(await ls()).toEqual(still(11));
+    expect(await ls()).toEqual(written(3));
+    await quiet(5);
+    expect(await ls()).toEqual(written(9));
+    await quiet(1);
+    await w.clock.advance(4 * 60_000);
+    expect(await ls()).toEqual(written(11));
+    expect(await writes($, w, '# Export done')).toBeUndefined();
+    await quiet(1);
+    expect(await ls()).toEqual(written(3));
     await command($, 'off');
     await ls();
     await w.clock.advance(60 * 60_000);
-    expect(await ls()).toEqual(REPLY);
+    await quiet(1);
     await say($, 'god speed');
     await asked();
+    // Another session's board in the same process starts its own pace: the first ask again, then three results.
+    await quiet(2);
+    await ls();
+    w.session.id = 'sess-2';
+    await $.classic.SessionStart({ source: 'resume' });
+    await ls();
+    await quiet(1);
+    expect(await ls()).toEqual(told(REMIND.replace('sess-1', 'sess-2')));
+  });
+
+  // As Claude Code 2.1.358 hands a hook the file tool's own refusal.
+  const UNREAD = { result: 'Error: File has not been read yet. Read it first before writing to it.', text: '<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>', isError: true };
+
+  test('a refused write of the board says so on its own result, while on and in the turn that switched god speed off', async ($, on) => {
+    const w = world(on);
+    const SAID = { ...UNREAD, context: [`god-speed: that write did not land, so the user still sees the old board. Read ${BOARD}, then write it whole again before anything else.`] };
+    const call = (tool: string, path = BOARD, agentId?: string) => $.tool.call({ tool, file_path: path, content: 'x', ...(agentId === undefined ? {} : { agentId }) } as never);
+    await start($);
+    await say($, 'god speed');
+    w.tool.answer = UNREAD;
+    await $.turn.start({ text: 'x', turnId: 't1' });
+    expect(await call('Write')).toEqual(SAID);
+    expect(await call('Edit')).toEqual(SAID);
+    expect(await call('Write')).toEqual(SAID);
+    expect(await call('Read')).toEqual(UNREAD);
+    expect(await call('Write', '/w/other.md')).toEqual(UNREAD);
+    expect(await call('Write', BOARD, 'a1')).toEqual(UNREAD);
+    // No refusal counted as a result or a reminder: the run's third answered result still gets the first one.
+    w.tool.answer = { result: 'ok' };
+    expect(await call('Write')).toEqual({ result: 'ok' });
+    expect(await call('Write')).toEqual({ result: 'ok' });
+    expect(await call('Write')).toEqual({ result: 'ok', context: [REMIND] });
+    w.tool.answer = UNREAD;
+    await w.clock.advance(1);
+    await $.tool.run({ tool: TOOL, status: 'lifted', reason: 'user said stop' } as never);
+    expect(await call('Write')).toEqual(SAID);
+    await w.clock.advance(1);
+    await $.turn.start({ text: 'x', turnId: 't2' });
+    expect(await call('Write')).toEqual(UNREAD);
   });
 
   test('a lift mid-turn reaches the next main-chat tool result, never a sub-agent one', async ($, on) => {

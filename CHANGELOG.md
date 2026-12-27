@@ -6,6 +6,7 @@ Every release of god-speed. Versions follow [semantic versioning](https://semver
 
 ### Changed
 
+- The board reminder comes at three results or a minute after the board's last change or the last reminder, half as often each time the board stays unchanged, up to 24 results and ten minutes. A failed `Write` or `Edit` of the board says on its own result to read the file and write it again.
 - **Breaking:** the decision log is gone, and the pane at the chat's right is now a board: one Markdown page the model rewrites with its ordinary file tools as the work moves, saying the goal, where the work stands, what is done, running and next, the decisions taken for you with how to reverse them, and what waits for your answer. The pane opens at the first content, shows each rewrite at once whoever makes it, and stays after god speed ends and after a resume.
   - Removed: the tools `god_speed_ruling` and `god_speed_answer`; the `noRulings` option of `god_speed_off`; `/god-speed decisions`; the presses `keep`, `keep all`, `undo`, `answer` and `Reset`; the tools' rows in the transcript; the counts of waiting questions and decisions in the band.
   - Migrate: answer or reverse a decision by saying so in chat; open the pane with `/god-speed board`; drop the two tool names and `noRulings` from any prompt, permission rule or hook that names them. `god_speed_off` ends a run without a logged decision. A script that read `rulings.{session}.jsonl` reads `board.{session}.md` in the same folder instead, which is prose with no fixed fields. Your old `rulings.*.jsonl` files are neither read nor deleted.
@@ -14,6 +15,7 @@ Every release of god-speed. Versions follow [semantic versioning](https://semver
 
 ### Fixed
 
+- A prompt typed over a running turn that was still waiting when the session ended, as at `/clear`, no longer turns god speed on or off in the next one.
 - A session that leaves while its start is still running no longer fails to offer the tools with `no session is bound`: they are offered at the next prompt.
 
 ## [1.3.0] — 2026-12-24

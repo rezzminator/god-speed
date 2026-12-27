@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, Register, Timer } from 'claude-code';
 import { bandLayout, CAP, LIFT_LABEL } from '../src/band';
-import { boardCallNamed, boardFilePath, BOARD_MAX_BYTES, BOARD_UNDRAWN, boardOversized, boardPaneAllowed, boardReminder, boardText, boardUnreadable, type Board, type BoardPace } from '../src/board';
+import { boardCallNamed, boardFilePath, BOARD_MAX_BYTES, BOARD_UNDRAWN, boardOversized, boardPaneAllowed, boardReminder, boardText, boardUnreadable, boardWriteRefused, type Board, type BoardPace } from '../src/board';
 import { inkOn } from '../src/color';
 import { COMMAND_SPEC, commandHolder } from '../src/command';
 import { askRefusal, lawBody, lawLookNeeded, lawNeedle, lineOwed, messagesHoldText, owedLines, promptContext, promptSwitch, skillNamesGodSpeed, skillRefusal } from '../src/context';
@@ -60,9 +60,13 @@ type State = {
   seen?: BoardSeen;
   /** Looks at the board, one at a time. */
   boardWork: Promise<void>;
-  /** The last reminder and the main chat's tool results since it, the board's last change or the run's start. */
+  /** The board's pace (`BoardPace`): the last reminder, the main chat's results and the reminders no change answered. */
   remindedAt: number | null;
   steps: number;
+  sinceChange: number;
+  unanswered: number;
+  /** When the main chat's current turn began. */
+  turnAt: number | null;
   /** The warnings already said that would repeat (`faultOnce`), by their text. */
   faultsSaid: Set<string>;
 };
@@ -87,8 +91,8 @@ async function heldSettle(st: State, $: EngineInterface): Promise<void> {
     }
     if (fate === 'pending' && (await $.clock.now()) - held.at < HELD_GRACE_MS) return;
     delete st.held;
-    plog(st, $, 'info', fate === 'withdrawn' ? 'prompt-withdrawn' : 'prompt-settled', `a prompt typed over a running turn was ${fate === 'withdrawn' ? 'pulled back' : 'taken in'}`, 'heldSettle', { fate });
     if (fate !== 'withdrawn') await change(st, $, (s) => ({ next: promptSwitch(s, { text: held.text, isUser: true, now: held.at }, st.options.patterns) }));
+    plog(st, $, 'info', fate === 'withdrawn' ? 'prompt-withdrawn' : 'prompt-settled', `a prompt typed over a running turn was ${fate === 'withdrawn' ? 'pulled back' : 'taken in'}`, 'heldSettle', { fate });
   } catch (error) {
     delete st.held;
     fault(st, $, 'error', 'prompt-failed', 'prompt.submit', error, `god-speed: settling a queued prompt failed, god speed is unchanged: ${message(error)}`);
@@ -223,7 +227,7 @@ async function publish(st: State, $: EngineInterface, before: GodSpeed, after: G
   if (st.options.statusLine) $.ui.status(statusEntry(after));
   tickerSync(st, $);
   if (before.isOn === after.isOn) return;
-  st.steps = 0;
+  st.steps = st.sinceChange = st.unanswered = 0;
   $.ui.toast(toastText(after));
   plog(st, $, 'info', after.isOn ? 'on' : 'off', toastText(after), 'publish', { by: after.by, status: after.status, reason: after.reason });
   await writeStateFile(st, $, after);
@@ -286,6 +290,8 @@ function boardLook(st: State, $: EngineInterface, where: string, isStart = false
 async function boardLookNow(st: State, $: EngineInterface, where: string, isStart: boolean): Promise<void> {
   const path = await boardPath(st, $);
   const known = st.seen?.path === path ? st.seen : undefined;
+  // Another session's board: the pace counted so far was the other run's.
+  if (st.seen !== undefined && known === undefined) { st.remindedAt = null; st.steps = st.sinceChange = st.unanswered = 0; }
   const seen = await boardRead($, path, known);
   st.seen = seen;
   if (seen === known && !isStart) return;
@@ -295,7 +301,7 @@ async function boardLookNow(st: State, $: EngineInterface, where: string, isStar
     redraw(st, $, where);
   }
   if (isChange) {
-    st.steps = 0;
+    st.steps = st.sinceChange = st.unanswered = 0;
     if (seen.board.kind !== 'fault') plog(st, $, 'info', 'board-changed', seen.board.kind === 'absent' ? 'the board is empty or gone' : 'the board was rewritten', where, { chars: boardDrawn(seen.board).length });
   }
   await paneSync(st, $, where, isChange);
@@ -446,7 +452,7 @@ async function boardAt(st: State, $: EngineInterface): Promise<BoardAt> { return
 const isUserOrigin = (kind: string): boolean => kind === 'composer' || kind === 'bridge';
 
 export const register: Register = (on, config) => {
-  const st: State = { options: resolveOptions({}), isWorking: false, isOn: false, logWork: Promise.resolve(), logFailed: false, isHeld: false, isUnbound: false, faultsSaid: new Set(), boardWork: Promise.resolve(), remindedAt: null, steps: 0 };
+  const st: State = { options: resolveOptions({}), isWorking: false, isOn: false, logWork: Promise.resolve(), logFailed: false, isHeld: false, isUnbound: false, faultsSaid: new Set(), boardWork: Promise.resolve(), remindedAt: null, steps: 0, sinceChange: 0, unanswered: 0, turnAt: null };
 
   on('session.start', async ($, e, next) => {
     try {
@@ -581,19 +587,27 @@ export const register: Register = (on, config) => {
     await boardLook(st, $, 'tool.call');
     // A prompt typed over the turn is absorbed into it between tool results: settle it here, not at a turn start that may be an hour away.
     if (e.agentId === undefined) await heldSettle(st, $);
-    if (e.agentId !== undefined || e.tool === OFF_LISTED || result.deny !== undefined || result.isError === true) return result;
+    if (e.agentId !== undefined || e.tool === OFF_LISTED || result.deny !== undefined) return result;
     try {
       const before = switchRead(await read($, SWITCH));
+      // An errored result counts for no pace and carries no owed line; a refused write of the board says so there.
+      if (result.isError === true) {
+        const line = boardWriteRefused({ tool: e.tool, filePath: (e as { file_path?: unknown }).file_path }, await boardPath(st, $), before, st.turnAt);
+        if (line === null) return result;
+        plog(st, $, 'info', 'model-told', `1 line(s) added to a ${e.tool} result`, 'tool.call', { lines: [line.slice(0, 160)], chars: line.length });
+        return { ...result, context: [...(result.context ?? []), line] };
+      }
       const board = await boardAt(st, $), lines: string[] = [];
       st.steps += 1;
+      st.sinceChange += 1;
       if (lineOwed(before, board.path)) {
         const law = await lawText(st, $);
         const lawFound = lawLookNeeded(before) && await lawInContext(st, $, law, 'tool.call');
         lines.push(...(await change(st, $, (s) => owedLines(s, law, s.hasLaw ?? lawFound, board))).lines);
       } else {
-        const now = await $.clock.now(), pace: BoardPace = { changedAt: st.seen?.board.kind === 'absent' ? null : st.seen?.changedAt ?? null, remindedAt: st.remindedAt, steps: st.steps };
+        const now = await $.clock.now(), pace: BoardPace = { changedAt: st.seen?.board.kind === 'absent' ? null : st.seen?.changedAt ?? null, remindedAt: st.remindedAt, steps: st.steps, sinceChange: st.sinceChange, unanswered: st.unanswered };
         const reminder = boardReminder(before, pace, now);
-        if (reminder !== null) { lines.push(reminder); st.remindedAt = now; st.steps = 0; }
+        if (reminder !== null) { lines.push(reminder); st.remindedAt = now; st.steps = 0; st.unanswered += 1; }
       }
       if (lines.length > 0) plog(st, $, 'info', 'model-told', `${lines.length} line(s) added to a ${e.tool} result`, 'tool.call', { lines: lines.map((line) => line.split('\n')[0]!.slice(0, 160)), chars: lines.join('\n').length });
       if (lines.length > 0) return { ...result, context: [...(result.context ?? []), ...lines] };
@@ -649,7 +663,7 @@ export const register: Register = (on, config) => {
   });
 
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) { await heldSettle(st, $); st.isWorking = true; tickerSync(st, $); }
+    if (e.agentId === undefined) { st.turnAt = await $.clock.now(); await heldSettle(st, $); st.isWorking = true; tickerSync(st, $); }
     return next(e);
   });
 
@@ -662,6 +676,7 @@ export const register: Register = (on, config) => {
     st.timer?.cancel();
     st.timer = undefined;
     st.isWorking = false;
+    delete st.held;
     if (st.options.stateFile !== '') await writeStateFile(st, $, { ...OFF, since: await $.clock.now() });
     st.fileSession = undefined;
     plog(st, $, 'info', 'ended', 'the session ended', 'session.end', { reason: e.reason, isOn: st.isOn, hasBoard: hasBoard(st) });

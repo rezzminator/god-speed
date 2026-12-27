@@ -43,7 +43,7 @@ export const TOOL_TEXT = {
   offAlready: 'God speed is already off; nothing changed.',
   offLifted: 'God speed is off. Ask the user at forks again.',
   /** The end with the work: the board's last rewrite, then the report. */
-  offReport: (board: string): string => `God speed is off. Rewrite the board ${board} to its final state now: what is done, nothing still running. Then write the report, leading with the decisions and open questions on the board; from the next request on, ask the user at forks again.`,
+  offReport: (board: string): string => `God speed is off. Rewrite the board ${board} to its final state now: what is done, nothing still running, and every decision, assumption, skipped step and open question your report will name, since the user may read the board alone. Then write the report, leading with the decisions and open questions on the board; from the next request on, ask the user at forks again.`,
   /** An end on the user's word, while a board shows how far the work got. */
   offLiftedBoard: (board: string): string => `God speed is off. Rewrite the board ${board} once more, to where the work stops; then ask the user at forks again.`,
   offFailed: 'god-speed: ending failed; god speed may still be on. Tell the user.',

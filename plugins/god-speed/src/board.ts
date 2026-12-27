@@ -42,27 +42,45 @@ export function boardPaneAllowed(s: GodSpeed, isChange: boolean): boolean {
   return s.paneClosedAt === null || (isChange && s.isOn && s.since !== null && s.since > s.paneClosedAt);
 }
 
-/** How the board keeps pace with a run: when its file last changed, when the model was last reminded, and the main chat's tool results since either or the run's start. */
-export type BoardPace = { changedAt: number | null; remindedAt: number | null; steps: number };
+/**
+ * How the board keeps pace with a run: when its file last changed, when the model was last reminded, the main chat's
+ * tool results since either or the run's start (`steps`) and since the change alone (`sinceChange`), and the reminders
+ * no change has answered.
+ */
+export type BoardPace = { changedAt: number | null; remindedAt: number | null; steps: number; sinceChange: number; unanswered: number };
 
-export const FIRST_STEPS = 3;
-export const REFRESH_STEPS = 5;
-export const REFRESH_MIN_MS = 60_000;
-export const REFRESH_MAX_MS = 10 * 60_000;
+export const DUE_STEPS = 3;
+export const DUE_MS = 60_000;
+export const DUE_MAX_STEPS = 24;
+export const DUE_MAX_MS = 10 * 60_000;
 
 /**
  * The reminder a main-chat tool result carries, null for none: at a run's third result while the run has no board, then
- * once the board stood still for five results over a minute, or ten minutes whatever the results. One line, added
- * after what the model already read, so the prompt cache holds.
+ * at three results or a minute after the later of the board's change and the last reminder. Each reminder no change
+ * answered doubles both limits, up to 24 results and ten minutes, so a board rightly unchanged is not nagged; the first
+ * one of a run with no board does not count. One line, added after what the model already read, so the prompt cache
+ * holds.
  */
 export function boardReminder(s: GodSpeed, pace: BoardPace, now: number): string | null {
   if (!s.isOn || s.since === null || s.board === null) return null;
   const since = s.since, isWritten = pace.changedAt !== null && pace.changedAt >= since;
   const reminded = pace.remindedAt !== null && pace.remindedAt >= since ? pace.remindedAt : null;
-  if (!isWritten && reminded === null) return pace.steps < FIRST_STEPS ? null : `god-speed: write the board ${s.board} now: the goal, where the work stands, what comes next.`;
+  if (!isWritten && reminded === null) return pace.steps < DUE_STEPS ? null : `god-speed: write the board ${s.board} now: the goal, where the work stands, what comes next.`;
+  const slower = 2 ** Math.max(0, pace.unanswered - (isWritten ? 0 : 1));
   const age = now - Math.max(isWritten ? pace.changedAt! : since, reminded ?? since);
-  if (!(pace.steps >= REFRESH_STEPS && age >= REFRESH_MIN_MS) && age < REFRESH_MAX_MS) return null;
+  if (pace.steps < Math.min(DUE_STEPS * slower, DUE_MAX_STEPS) && age < Math.min(DUE_MS * slower, DUE_MAX_MS)) return null;
   return isWritten
-    ? `god-speed: the board has stood still for ${Math.max(1, Math.floor((now - pace.changedAt!) / 60_000))} min. Where a line on it is no longer true, or something done or decided is missing, rewrite it whole: ${s.board}`
+    ? `god-speed: ${pace.sinceChange} ${pace.sinceChange === 1 ? 'result' : 'results'} since the board was last written. Where a part is finished or something is decided that it does not show yet, rewrite it whole before the next part: ${s.board}`
     : `god-speed: this run still has no board: write ${s.board}`;
+}
+
+/**
+ * The line an errored Write or Edit of the board's own path carries, null for none: while god speed is on, and in the
+ * turn that switched it off (begun at `turnAt`), whose last rewrite follows the switch. Claude Code refuses such a call
+ * after a compaction until the file is read again.
+ */
+export function boardWriteRefused(call: { tool: string; filePath: unknown; agentId?: string }, board: string, s: GodSpeed, turnAt: number | null): string | null {
+  if (call.tool === 'Read' || !boardCallNamed({ tool: call.tool, input: { file_path: call.filePath }, agentId: call.agentId }, board)) return null;
+  if (!s.isOn && (s.since === null || turnAt === null || s.since < turnAt)) return null;
+  return `god-speed: that write did not land, so the user still sees the old board. Read ${board}, then write it whole again before anything else.`;
 }
