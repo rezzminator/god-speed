@@ -83,6 +83,7 @@ Or inside Claude Code: `/plugin install god-speed --marketplace rezzminator/prof
 - Needs Claude Code 2.1.328 or later.
 - Update by hand: `claude plugin update god-speed@professor`. Remove: `claude plugin uninstall god-speed@professor`.
 - Sends nothing.
+- The install may end with `userConfig options not yet set`: nothing to do, every option has a default.
 
 The plugin adds no second skill; if you cloned the standalone skill, see [Beside the standalone skill](#beside-the-standalone-skill).
 
