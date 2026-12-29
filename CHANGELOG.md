@@ -2,7 +2,7 @@
 
 Every release of god-speed. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `god-speed--v<version>`, with a GitHub release carrying the section below.
 
-## [Unreleased]
+## [2.0.0] — 2026-12-29
 
 ### Added
 
@@ -25,6 +25,7 @@ Every release of god-speed. Versions follow [semantic versioning](https://semver
 
 - A prompt typed over a running turn that was still waiting when the session ended, as at `/clear`, no longer turns god speed on or off in the next one.
 - A session that leaves while its start is still running no longer fails to offer the tools with `no session is bound`: they are offered at the next prompt.
+- A log writer no longer waits on a lock it already holds, which could hold every other log writer for up to 10 s.
 
 ## [1.3.0] — 2026-12-24
 
