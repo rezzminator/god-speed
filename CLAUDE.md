@@ -38,7 +38,7 @@ skill `SKILL.md` for Claude Code, Codex and OpenCode.
 
 ## Commands
 
-- `make check` from the repo root passes before a commit: `npm ci`, `npm test` (vitest, then `claude plugin test`), `npm run typecheck`, `npm run validate:plugin`, `npm run check:structure`, under mise `node@22` with `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`. A machine without `claude` on `PATH` prints `NOT RUN: missing claude`, never a pass.
+- Full check, from the repo root: `make check` runs `npm ci`, `npm test` (vitest, then `claude plugin test`), `npm run typecheck`, `npm run validate:plugin`, `npm run check:structure`, under mise `node@22` with `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`. A machine without `claude` on `PATH` prints `NOT RUN: missing claude`, never a pass.
 - One concern: `mise exec node@22 -- npx vitest run tests/{concern}.test.ts`.
 - `make release-check` runs every check `ci.yml` runs on a `develop → main` pull request, the same make targets (`check`, `release`); run it after `git fetch origin main`.
 - A live check loads the checkout with `claude --plugin-dir plugins/god-speed` and `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`, with any installed copy disabled for that run; `/god-speed status` prints the state, `/god-speed board` opens the pane. `CLAUDE_CODE_NO_FLICKER=1` turns on the fullscreen layout, which docks the pane at the chat's right from 110 columns.
