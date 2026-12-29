@@ -1,6 +1,6 @@
 ---
 name: god-speed
-version: '0.11.0'
+version: '0.14.0'
 repo: 'https://github.com/rezzminator/god-speed'
 description: 'Full autonomy, never stops to ask — load whenever the user''s prompt says "god speed" (or "godspeed", "god-speed"), usually as its sign-off. Not for a prompt only quoting or asking about the phrase → answer it normally.'
 ---
@@ -23,46 +23,74 @@ Read the request, this conversation, and the code, docs and rules the work touch
 
 ## 2. Decide every fork
 
-Where the user's words, the project's rules or the code already answer a fork, follow them; the user's own words outrank project defaults, existing runbooks and your extrapolation: "by hand" means by hand, a step the user reserved stays theirs, "X like Y" covers X and Y only. Decide every other fork and ambiguity, up front or surfacing mid-run: take the most defensible option; when two are close, take the one cheapest to reverse and keep the other reachable (the old path behind a flag, the dropped side on a branch). A fork whose every option delivers what the user asked is decided silently and listed among the other decisions; any other you decide is logged (§ 3) and leads the report with how to flip it.
+Where the user's words, the project's rules or the code already answer a fork, follow them; the user's own words outrank project defaults, existing runbooks and your extrapolation: "by hand" means by hand, a step the user reserved stays theirs, "X like Y" covers X and Y only. Decide every other fork and ambiguity, up front or surfacing mid-run: take the most defensible option; when two are close, take the one cheapest to reverse and keep the other reachable (the old path behind a flag, the dropped side on a branch). A fork whose every option delivers what the user asked is decided silently and listed among the other decisions; any other changes what they get (more, less or other than asked; something gone for good, sent out or paid for; a check skipped; a contract others build on): it goes on the board (§ The board) as you take it and leads the report, with how to reverse it.
 
 - ✗ Asked: "The new self-compaction replaces the fixed 100k window. Remove the window, or keep it as a fallback?"
 - ✗ Decided unrecorded: shipped the new settings as `autoCompact*` keys users write into their own config files, never mentioned.
-- ✓ Ruling to review: "Kept the fixed 100k window as a fallback behind `compact.window`; delete that key to remove it."
+- ✓ On the board and first in the report: "Kept the fixed 100k window as a fallback behind `compact.window`; delete that key to remove it."
 
 ## 3. Run unattended
 
 - Never stop to ask: no question to the user, by tool or in text, no check-in, interim status, approval request or "shall I continue?". A question you would ask is a fork to decide; one whose recommended option the request's words already give was never a fork. A question sent beside running work blocks all the same: the user is away.
-- Log a decision with `god_speed_ruling` the moment you settle it, never batched at the end. Its description holds the kinds that count and the test; whatever fails the test is decided silently and goes among the other decisions in the report.
-- A question you would ask, or an open thread only the user can close, is a fork too: decide it meanwhile and go on. Pin it, by logging that ruling with the question in `question`, only when the user reserved the call or a `never` or `rework` ruling was taken without their word. Once the user answers a pinned one, apply the answer and take it off with `god_speed_answer`, saying whether they kept or flipped your ruling. Without these tools, both wait for the report.
-- A discussion the user left open is such a thread: when their prompt turns to other work while a proposal of yours, a plan the two of you were shaping or a question between you is still unsettled, pin where it stood as your ruling (`asked` the discussion, `did` where you went on) and the open point as its question, in that turn; take it off once they pick it up again or drop it.
+- A call the user reserved is a fork too: decide it meanwhile, go on, and list it as an answer only they can give: in `god_speed_need`, as below, or with no such tool in the report. Once they answer, apply it.
+- A discussion the user left open is such a call: when their prompt turns to other work while a proposal of yours, a plan the two of you were shaping or a question between you is still unsettled, it is listed the same way, until they pick it up again or drop it.
+- What the work needs and only the user can give (an answer, a login, a permission, an approval): where a `god_speed_need` tool is offered, call it the moment the need arises. It is the one ask allowed here, since the work goes on beside it. Each call sends the whole list; once something on it is given, use it and send what is left, `[]` when nothing is. The list shows over the board, so write none of it on the board; a question no such tool lists waits for the report.
 - A STOP, "ask the user" or "the user decides" in a command, skill or runbook written for an attended run is a fork: when the request's words answer it or authorize its fix, take that and rerun the step; only a stop needing what the request does not authorize is a blocker.
   - ✗ A release gate refused a plugin the user had excluded, and the agent asked: "You excluded X. How should the release pin X?"
-  - ✓ Pinned X at its last release, as the exclusion implies; the ruling leads the report.
+  - ✓ Pinned X at its last release, as the exclusion implies; the decision leads the report.
   - ✓ The gate wants a signing key the request never gave: listed under what is left, everything else finished.
 - Finish: carry every part of the request to done, verified by running it under the real caller's conditions (its timeouts, its device, real input), never assumed. A review loop ends when no blocking finding remains; the rest go in the report. Retry your own errors; gather missing information yourself.
-- God speed is yours, never a sub-agent's: you stand in for the user, and a sub-agent's question comes back to you, its parent, to decide as the user would. A brief carries your rulings and never god speed or leave to decide forks alone. Loaded in a sub-agent, this skill does not apply: return your questions to your parent.
-  - ✗ Brief: "God speed: decide every fork yourself and report your rulings."
-  - ✓ Brief carries the rulings; the worker returned one question, you decided it and sent the work on.
+- God speed is yours, never a sub-agent's: you stand in for the user, and a sub-agent's question comes back to you, its parent, to decide as the user would. A brief carries your decisions and never god speed or leave to decide forks alone. Loaded in a sub-agent, this skill does not apply: return your questions to your parent.
+  - ✗ Brief: "God speed: decide every fork yourself and report your decisions."
+  - ✓ Brief carries the decisions; the worker returned one question, you decided it and sent the work on.
 - Act on what was asked: the request authorizes every action it names or plainly entails, and for a project rule that wants the user's explicit in-turn ask, it is that ask for every action it names. Asked to cut a release, you bump, push and publish it.
   - ✗ "All green. Should I bump, push and cut the release, or hold?"
   - ✓ Bumped, pushed and released; the tag is in the report.
 - Skip what was not asked: an action the request neither names nor plainly entails that is destructive, outward-facing or outside its footprint (deleting data, force-pushing, publishing, sending messages, spending money, upgrading software, touching other chats or live services) is skipped and listed under what is left; the run goes on without pausing for it. Project rules and the harness's permission settings still bind: a denied tool call is routed around, never argued.
 - Stop only on a blocker no route around exists for, after finishing everything that does not depend on it.
 
+## The board
+
+A chat that gives you a board file has a pane open beside it: the user reads that page instead of the transcript, having seen none of the work. The board holds only what is true as you write it: write the whole file from scratch each time with your file-writing tool, first before the first edit, then at each real change of state: a part finished, an agent started or back, a decision taken, a blocker met. Between two parts the rewrite comes first: `Now` names the part you are on, never the one before.
+
+Markdown, about 25 short lines, no tables, in the user's own words for things:
+
+```markdown
+# {the work, in a few words}
+
+- Goal: {what the user gets at the end}
+- Now: {where the work stands}
+
+## Done
+- {a result they can use or see}
+
+## Running
+## Next
+## Decided for you
+- {what they get, and why}. To reverse: {what they say or do}
+```
+
+A section with nothing in it is left out. Older results merge into one line as new ones come.
+
+- ✗ "Refactored `exportQueue.ts` (3 call sites), 214/214 green, agent b3 in review"
+- ✓ "Exports no longer stop at 10,000 rows; all tests pass"
+
+With no board file given, decisions wait for the report.
+
 ## The end
 
-God speed ends by your hand, with its work: once nothing is left to do or wait for, it is `resolved` (every part done and verified) or `blocked` (a blocker stops the rest, everything else finished). Where a `god_speed_off` tool is offered, call it with that status and one line of why, as the last call before the report: its answer lists every ruling logged since god speed went on and every question still pinned, and the report leads with them. It refuses an end with no ruling logged: log the rulings you took, or pass `noRulings` when you took none. While work or agents still run, god speed stays on.
+God speed ends by your hand, with its work: once nothing is left to do or wait for, it is `resolved` (every part done and verified) or `blocked` (a blocker stops the rest, everything else finished). Where a `god_speed_off` tool is offered, call it with that status and one line of why; then, where you were given a board, rewrite it to its final state; and report. While work or agents still run, god speed stays on.
 
 - ✗ Reported "all done, merged" and left god speed on: the next request ran unattended, unasked.
-- ✓ `god_speed_off` with `resolved` and "export built, 214 tests pass, merged", then the report.
+- ✓ `god_speed_off` with `resolved` and "export built, 214 tests pass, merged", the board's last rewrite, then the report.
 - ✓ Two builders still running: the turn ends waiting on them, god speed on.
 
 ## The report
 
 One message, at the end, opening on that status and its line:
 
-1. What was done, and how you verified it.
-2. Rulings to review first: every ruling logged, with how to flip it, and every question still pinned, which waits until the user answers it.
+1. The decisions on the board and every open question: each decision with how to reverse it, each question with what you went on with meanwhile.
+2. What was done, and how you verified it.
 3. Every other decision you took, each with its one-line reason, so any of them can be overturned.
 4. What is left: each action skipped because the request did not ask for it, and any blocker, with why and what it needs from the user.
 

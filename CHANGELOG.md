@@ -2,6 +2,31 @@
 
 Every release of god-speed. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `god-speed--v<version>`, with a GitHub release carrying the section below.
 
+## [2.0.0] — 2026-12-29
+
+### Added
+
+- `god_speed_need`: the model lists what only you can give (an answer, a login, a permission, an approval) and goes on working. The pane at the chat's right shows each in full, first, over the board, until the model clears it, through god speed's end, a compaction and a resume. A new one opens the pane, with or without a board and even after you closed it. Above the prompt one short mention, whatever `band` says, tells how many there are and where, or names `/god-speed board` while the pane is closed or the terminal is too narrow for it. Each new need shows a toast and sends a native notification through your `preferredNotifChannel`. Your next prompt tells the model which are open, and the end of god speed names them.
+- The first session turns on Claude Code's auto-update for the marketplace the plugin was installed from, once; a setting you made stays. Turn it off in `/plugin` → Marketplaces.
+- On a Claude Code older than 2.1.328 the chat's start says so in one line and names the fix, `claude update`.
+- The README has a section for agents, and `llms.txt` points at it: the command, the minimum version, what the plugin runs, writes and sends, how to check it and how to remove it.
+
+### Changed
+
+- The board reminder comes at three results or a minute after the board's last change or the last reminder, half as often each time the board stays unchanged, up to 24 results and ten minutes. A failed `Write` or `Edit` of the board says on its own result to read the file and write it again.
+- **Breaking:** the decision log is gone, and the pane at the chat's right is now a board: one Markdown page the model rewrites with its ordinary file tools as the work moves, saying the goal, where the work stands, what is done, running and next, and the decisions taken for you with how to reverse them. The pane opens at the first content, shows each rewrite at once whoever makes it, and stays after god speed ends and after a resume.
+  - Removed: the tools `god_speed_ruling` and `god_speed_answer`; the `noRulings` option of `god_speed_off`; `/god-speed decisions`; the presses `keep`, `keep all`, `undo`, `answer` and `Reset`; the tools' rows in the transcript; the counts of waiting questions and decisions in the band.
+  - Migrate: answer or reverse a decision by saying so in chat; open the pane with `/god-speed board`; drop the two tool names and `noRulings` from any prompt, permission rule or hook that names them. `god_speed_off` ends a run without a logged decision. A script that read `rulings.{session}.jsonl` reads `board.{session}.md` in the same folder instead, which is prose with no fixed fields. Your old `rulings.*.jsonl` files are neither read nor deleted.
+- The main chat reads and writes its own board, ends god speed and lists what it needs from you without a permission prompt, so an unattended run no longer stops there in Claude Code's default permission mode. Every other path and tool asks as before.
+- The law, 0.14.0, tells the model to keep the board, which holds the decisions taken for you and no questions, and to lead its report with those decisions and every open question.
+- One command installs the plugin: `claude plugin install god-speed --marketplace rezzminator/professor`. This repository's own marketplace is now named `god-speed` (was `professor`), so it no longer blocks the `professor` one, or the other way round. An install made from this repository's address keeps updating. A machine that added this repository as `professor` earlier is still refused when it adds the family: `claude plugin marketplace remove professor` clears it, removing those plugins and their saved options, then install again.
+
+### Fixed
+
+- A prompt typed over a running turn that was still waiting when the session ended, as at `/clear`, no longer turns god speed on or off in the next one.
+- A session that leaves while its start is still running no longer fails to offer the tools with `no session is bound`: they are offered at the next prompt.
+- A log writer no longer waits on a lock it already holds, which could hold every other log writer for up to 10 s.
+
 ## [1.3.0] — 2026-12-24
 
 ### Added

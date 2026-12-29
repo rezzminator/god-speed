@@ -1,9 +1,9 @@
-// A drawn tree as the lines a person reads, for both suites: a column stacks, a row joins, a bordered box bars its lines,
+// A drawn tree as the lines a person reads: a column stacks, a row joins, a bordered box bars its lines,
 // a labelled button reads `[ label ]`. Folding at the width is the engine's, so a wrapped text stays one line here.
 
 type Node = { type?: string; props?: Record<string, unknown>; children?: unknown[] };
 
-/** Claude Code's check of a Button's children as 2.1.336 makes it (strings and Text at any depth), in its words. The kit of 2.1.354 takes a Box too, so the suites refuse it here. */
+/** Claude Code's check of a Button's children as 2.1.336 makes it (strings and Text at any depth), in its words. The kit of 2.1.354 takes a Box too, so it is refused here. */
 export function refuseStray(node: unknown): void {
   const { type, props = {}, children = [] } = node as Node;
   if (type !== 'Button') return;

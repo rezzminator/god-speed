@@ -1,1 +1,8 @@
-{ "modules": ["./god-speed.tsx"] }
+{
+  "modules": ["./god-speed.tsx"],
+  "hooks": {
+    "SessionStart": [
+      { "matcher": "startup|resume", "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/old-claude-code.sh\" god-speed 2.1.328", "timeout": 10 }] }
+    ]
+  }
+}

@@ -1,43 +1,56 @@
-import { needText, toReviewText, waitingText } from './sticky';
 import { agoText, durationText, endText, requestsText, type GodSpeed } from './switch';
 
 // The band above the prompt, laid out as plain data: one row in every state, never wrapped. On, the facts drop right
 // to left as the row narrows, then the lift button, then the trail and cap: the title always stays.
 // The model's outcome keeps that pill until the user's next prompt, drawn even where the band otherwise hides off:
 // its hint drops first, then the reason shortens, then the facts drop right to left.
-// Off with nothing unread is one dim line: the hint drops first, then the note of the user's own lift shortens. A
-// question still waiting is told there while no pane shows it, drawn even where the band otherwise hides off.
+// Off with nothing unread is one dim line: the hint drops first, then the note of the user's own lift
+// shortens.
+// Open needs come first in whichever row shows, before every other fact and the lift button. Where no band shows, or none
+// with room for them, they are a line of their own (`needs`).
 
 export type BandMode = 'always' | 'on' | 'never';
 export type TitlePiece = { text: string; lit: boolean };
 /** `success` and `error` colour the model's outcome: green for resolved, red for blocked. */
 export type Tone = 'strong' | 'plain' | 'quiet' | 'sep' | 'success' | 'error';
-/** `isPane`: a press on it opens the Sticky pane. */
-export type Piece = { text: string; tone: Tone; isPane?: true };
+export type Piece = { text: string; tone: Tone };
 export type BandOn = { kind: 'on'; trail: string; title: TitlePiece[]; cap: boolean; facts: Piece[]; lift: boolean };
 export type BandOutcome = { kind: 'outcome'; trail: string; title: TitlePiece[]; cap: boolean; facts: Piece[] };
-/** `text`: the off words, '' where the band hides off; `waiting`: what waits on the person unseen, '' for nothing, between its dim `lead` and `hint`. */
-export type BandOff = { kind: 'off'; indent: number; text: string; lead: string; waiting: string; hint: string };
-/** `needing`, `toReview`: what waits on the person (`waitingOf`); `isPaneShown`: the Sticky pane is on screen. */
-export type BandView = { columns: number; now: number; frame: number; isWorking: boolean; motion: boolean; mode: BandMode; needing: number; toReview: number; isPaneShown: boolean };
+export type BandOff = { kind: 'off'; indent: number; text: string };
+export type BandNeeds = { kind: 'needs'; indent: number; text: string };
+export type BandView = { columns: number; now: number; frame: number; isWorking: boolean; motion: boolean; mode: BandMode; needsPlace: NeedsPlace };
 
 export const TITLE = ' ↯ GOD SPEED ';
+/** Before the needs' own line, as `○` stands before the off row. */
+export const NEEDS_DOT = '●';
 export const LIFT_LABEL = 'lift';
 export const REMINDER = 'decides every fork, never asks';
 export const OFF_TEXT = '○ god speed off';
 export const OFF_HINT = 'type god speed or /god-speed on';
-/** Beside what waits on the person, where the band hides off: whose it is, and that a press shows it. */
-export const WAITING_LEAD = '↯ god speed · ';
-export const WAITING_HINT = ' · press to open';
 /** How long the off row names the user's own lift. */
 export const LIFT_NOTE_MS = 10 * 60_000;
 const SEP = ' · ';
 /** The lit stretch of the sweep, in characters. */
 const SWEEP = 3;
 
-/** Terminal cells: ⚡ takes two. */
+/** Emoji (⚡ too) and East Asian wide characters. */
+const WIDE = /[\p{Emoji_Presentation}\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u;
+
+/** Terminal cells: a wide character takes two. */
 export function cells(text: string): number {
-  return Array.from(text).reduce((n, ch) => n + (ch === '⚡' ? 2 : 1), 0);
+  return Array.from(text).reduce((n, ch) => n + (WIDE.test(ch) ? 2 : 1), 0);
+}
+
+/** Where the needs show: in the pane at the right, in the pane elsewhere on screen, or nowhere until the user opens it. */
+export type NeedsPlace = 'right' | 'panel' | 'closed';
+
+/** The needs in one line, whole and its shorter forms (the last is the count alone), or null with none open: how many, and where they are or the way in. */
+export function needsMention(count: number, place: NeedsPlace): { whole: string; shorter: string[] } | null {
+  if (count === 0) return null;
+  const short = `${count} ${count === 1 ? 'needs' : 'need'} you`;
+  // With the pane closed the way in outlives the words.
+  const shorter = place === 'closed' ? [`${count}: /god-speed board`, short] : [short];
+  return { whole: short + { right: ', at the right', panel: ', in the panel', closed: ': /god-speed board' }[place], shorter };
 }
 
 /** The fade into the pill, and its mirror out of it. */
@@ -81,14 +94,6 @@ function liftNote(s: GodSpeed, now: number): string | undefined {
   return now - s.since >= LIFT_NOTE_MS ? undefined : `${endText(s)} ${agoText(s.since, now)}`;
 }
 
-/** What waits on the person, each a press on the pane. */
-function waitingFacts(view: BandView): Piece[] {
-  return [
-    ...(view.needing > 0 ? [{ text: needText(view.needing), tone: 'strong' as const, isPane: true as const }] : []),
-    ...(view.toReview > 0 ? [{ text: toReviewText(view.toReview), tone: 'strong' as const, isPane: true as const }] : []),
-  ];
-}
-
 /** The facts after the pill that fit `room`, in order, stopping at the first that does not; `isWhole` when all fit. */
 function factsFit(wanted: Piece[], room: number): { facts: Piece[]; room: number; isWhole: boolean } {
   const facts: Piece[] = [];
@@ -101,13 +106,13 @@ function factsFit(wanted: Piece[], room: number): { facts: Piece[]; room: number
   return { facts, room, isWhole: true };
 }
 
-/** The model's outcome in the pill's shape: off, the status and when, what waits on the person, the reason, the hint. */
-function outcomeLayout(s: GodSpeed, since: number, width: number, view: BandView): BandOutcome {
+/** The model's outcome in the pill's shape: off, the status and when, the reason, the hint. */
+function outcomeLayout(s: GodSpeed, since: number, width: number, view: BandView, open: readonly Piece[]): BandOutcome {
   const title = titlePieces(0, false);
   if (width < HEAD_CELLS) return { kind: 'outcome', trail: '', title, cap: false, facts: [] };
   const row = (facts: Piece[]): BandOutcome => ({ kind: 'outcome', trail: TRAIL_STILL, title, cap: true, facts });
   const statusTone: Tone = s.status === 'resolved' ? 'success' : s.status === 'blocked' ? 'error' : 'strong';
-  const head = factsFit([{ text: 'off', tone: 'strong' }, { text: `${endText(s)} ${agoText(since, view.now)}`, tone: statusTone }, ...waitingFacts(view)], width - HEAD_CELLS);
+  const head = factsFit([...open, { text: 'off', tone: 'strong' }, { text: `${endText(s)} ${agoText(since, view.now)}`, tone: statusTone }], width - HEAD_CELLS);
   if (!head.isWhole) return row(head.facts);
   const facts = head.facts, reason = s.reason ?? '', reasonRoom = head.room - cells(SEP);
   const hint: Piece[] = [{ text: SEP, tone: 'sep' }, { text: OFF_HINT, tone: 'quiet' }];
@@ -120,33 +125,40 @@ function outcomeLayout(s: GodSpeed, since: number, width: number, view: BandView
   return row(cells(SEP + OFF_HINT) <= reasonRoom - cells(reason) ? [...facts, ...hint] : facts);
 }
 
+/** The needs on a line of their own, cut only where not even the count fits. */
+function needsLayout(whole: string, shorter: readonly string[], width: number): BandNeeds {
+  const indent = width >= cells(`${NEEDS_DOT} ${whole}`) + OFF_INDENT ? OFF_INDENT : 0;
+  const form = [whole, ...shorter].find((text) => cells(`${NEEDS_DOT} ${text}`) <= width) ?? shorter[shorter.length - 1]!;
+  return { kind: 'needs', indent, text: `${NEEDS_DOT} ${form}` };
+}
+
 /** The row, or null where the band shows nothing for this state. */
-export function bandLayout(s: GodSpeed, view: BandView): BandOn | BandOutcome | BandOff | null {
-  const waiting = s.isOn || view.needing + view.toReview === 0 || view.isPaneShown ? '' : waitingText(view);
-  if (view.mode === 'never' || (view.mode === 'on' && !s.isOn && !outcomeShows(s) && waiting === '')) return null;
-  const width = Math.max(0, view.columns);
+export function bandLayout(s: GodSpeed, view: BandView): BandOn | BandOutcome | BandOff | BandNeeds | null {
+  const width = Math.max(0, view.columns), needs = needsMention(s.needs.length, view.needsPlace);
+  const isBand = view.mode !== 'never' && (s.isOn || outcomeShows(s));
+  if (needs !== null && (!isBand || width < HEAD_CELLS + 1 + cells(needs.whole))) return needsLayout(needs.whole, needs.shorter, width);
+  if (!isBand && view.mode !== 'always') return null;
+  // The room the needs take of the row, and the fact they are: the way in outlives the lift button.
+  const open: Piece[] = needs === null ? [] : [{ text: needs.whole, tone: 'strong' }];
+  const held = open.reduce((n, piece) => n + 1 + cells(piece.text), 0);
   if (s.isOn) {
     const sweeping = view.isWorking && view.motion;
     const title = titlePieces(view.frame, sweeping);
     if (width < HEAD_CELLS) return { kind: 'on', trail: '', title, cap: false, facts: [], lift: false };
-    const lift = width >= HEAD_CELLS + LIFT_CELLS;
+    const lift = width >= HEAD_CELLS + held + LIFT_CELLS;
     const { facts } = factsFit([
+      ...open,
       { text: `on ${s.since === null ? '<1m' : durationText(s.since, view.now)}`, tone: 'strong' },
-      ...waitingFacts(view),
       { text: requestsText(s.requests), tone: 'plain' },
       { text: REMINDER, tone: 'quiet' },
-    ], lift ? width - HEAD_CELLS - LIFT_CELLS : 0);
+    ], lift ? width - HEAD_CELLS - LIFT_CELLS : held);
     return { kind: 'on', trail: trailAt(view.frame, sweeping), title, cap: true, facts, lift };
   }
-  if (outcomeShows(s) && s.since !== null) return outcomeLayout(s, s.since, width, view);
-  if (view.mode === 'on') {
-    const room = width - OFF_INDENT - cells(waiting), lead = cells(WAITING_LEAD) <= room ? WAITING_LEAD : '';
-    return { kind: 'off', indent: OFF_INDENT, text: '', lead, waiting, hint: cells(lead + WAITING_HINT) <= room ? WAITING_HINT : '' };
-  }
+  if (outcomeShows(s) && s.since !== null) return outcomeLayout(s, s.since, width, view, open);
   const note = liftNote(s, view.now);
   const base = note === undefined ? OFF_TEXT : OFF_TEXT + SEP + note;
   const indent = width >= cells(OFF_TEXT) + OFF_INDENT ? OFF_INDENT : 0;
-  const lead = waiting === '' ? '' : SEP, room = width - indent - cells(lead + waiting);
-  if (cells(base + SEP + OFF_HINT) <= room) return { kind: 'off', indent, text: base + SEP + OFF_HINT, lead, waiting, hint: '' };
-  return { kind: 'off', indent, text: cells(base) <= room ? base : Array.from(base).slice(0, Math.max(0, room - 1)).join('') + '…', lead, waiting, hint: '' };
+  const room = width - indent;
+  if (cells(base + SEP + OFF_HINT) <= room) return { kind: 'off', indent, text: base + SEP + OFF_HINT };
+  return { kind: 'off', indent, text: cells(base) <= room ? base : Array.from(base).slice(0, Math.max(0, room - 1)).join('') + '…' };
 }

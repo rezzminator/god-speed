@@ -7,6 +7,9 @@ export type GodSpeedStatus = 'resolved' | 'blocked' | 'lifted' | 'not-an-order';
 /** What the model last read about the switch in this chat; null before it was told anything. */
 export type GodSpeedTold = 'on' | 'off' | null;
 
+/** One thing only the user can give, and what the work goes on with meanwhile. */
+export type Need = { need: string; meanwhile?: string };
+
 /** The switch for one chat. */
 export type GodSpeed = {
   isOn: boolean;
@@ -26,32 +29,21 @@ export type GodSpeed = {
   hasLaw: boolean | null;
   /** A compaction happened since the model was last told: what it knows went through a summary. */
   restate: boolean;
+  /** The board's path as the model was last told it; null before it was told one. */
+  board: string | null;
+  /** Milliseconds since the epoch the user closed the board's pane; null while they did not. */
+  paneClosedAt: number | null;
+  /** What only the user can give, as the model last listed it; shown over the board in the pane until it lists none. */
+  needs: Need[];
+  /** A compaction happened since the model last read `needs`: the list is told again. */
+  needsRestate: boolean;
 };
-
-export type GodSpeedStickyKind = 'question' | 'thread';
-
-/** One item the model pinned for the user: a question it would have asked, or an open thread only the user can close. */
-export type GodSpeedStickyItem = {
-  /** Increasing per chat, shown S1, S2…; never reused after a removal. */
-  id: number;
-  kind: GodSpeedStickyKind;
-  text: string;
-  /** For a question: what the model went with meanwhile and how to flip it. */
-  ruling?: string;
-  /** Milliseconds since the epoch it was pinned. */
-  at: number;
-};
-
-/** The sticky for one chat: its open items, oldest first, and the id the next one takes. */
-export type GodSpeedSticky = { next: number; items: GodSpeedStickyItem[] };
 
 declare module 'claude-code' {
   interface PluginState {
     'god-speed': {
       /** The switch, kept with the transcript: resume and compaction bring it back, a new session and /clear start off. */
       switch: GodSpeed;
-      /** The sticky, kept with the transcript like the switch: resume and compaction bring it back, a new session and /clear start empty. */
-      sticky: GodSpeedSticky;
       /** The band's sweep frame; never kept. */
       frame: number;
     };
