@@ -44,6 +44,7 @@ queue-unread|WARN|the queued prompt counted as delivered; check /god-speed statu
 session-start-failed|FAIL|reload the plugin (/reload-plugins) or restart the session
 skill-listing-failed|WARN|the standalone skill stays in the model list; read the named cause
 state-file-failed|WARN|make the stateFile folder writable, or set stateFile empty
+state-file-unread|WARN|after a resume check /god-speed status; delete or make readable the named state file
 tool-failed|FAIL|read the named cause; end god speed with /god-speed off
 tool-look-failed|WARN|read the named cause; the call ran as with god speed off'
 

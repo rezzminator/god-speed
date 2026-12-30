@@ -10,14 +10,14 @@ import { linesLogged, NEEDS_TITLE, needsCall, needsUnread, needToast, type Need 
 import { DEFAULT_STATE_FILE, resolveOptions, type Options } from '../src/options';
 import { skillListingWithout } from '../src/skill-listing';
 import { levelRow, onScreen, pluginLogDir, PluginLogQueue, type FlushResult, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
-import { stateFileLine, stateFilePath } from '../src/state-file';
-import { commandRun, commandVerb, OFF, statusEntry, switchCompacted, switchOff, switchOn, switchPaneClosed, switchRead, toastText, toolLift, type BoardAt, type GodSpeed } from '../src/switch';
+import { stateFileLine, stateFileParse, stateFilePath, type StateLine } from '../src/state-file';
+import { commandRun, commandVerb, OFF, statusEntry, switchCompacted, switchOff, switchOn, switchPaneClosed, switchRead, switchRecovered, toastText, toolLift, type BoardAt, type GodSpeed } from '../src/switch';
 import { NEED_TOOL, OFF_TOOL, TOOL_TEXT, TOOLS } from '../src/tools';
 import { VERSION } from '../src/version';
 import { queueFate } from '../src/withdrawn';
 
 // Thin adapter: every decision lives in src/. The switch is one $.state value kept with the transcript, so a resume
-// and a compaction bring it back and a new session or /clear starts off. Only the user's typed prompt, the user's
+// and a compaction bring it back (a start reads a newer change from the state file) and a new session or /clear starts off. Only the user's typed prompt, the user's
 // /god-speed and the user's press on the band turn it on; the model's god_speed_off turns it off, with the outcome the band shows.
 // The tools (src/tools.ts) are offered to the main chat from its first request whatever the switch says, so the offer
 // never changes mid-chat; a call the switch does not allow is refused at run. god_speed_need (src/needs.ts) works on
@@ -205,11 +205,11 @@ async function lawInContext(st: State, $: EngineInterface, law: string, where: s
   }
 }
 
-async function writeStateFile(st: State, $: EngineInterface, s: GodSpeed): Promise<void> {
+async function writeStateFile(st: State, $: EngineInterface, s: GodSpeed, kept?: GodSpeed): Promise<void> {
   if (st.options.stateFile === '') return;
   try {
     const id = await $.session.id();
-    await $.fs.write(stateFilePath(st.options.stateFile, id, await $.env.get('HOME')), stateFileLine(s));
+    await $.fs.write(stateFilePath(st.options.stateFile, id, await $.env.get('HOME')), stateFileLine(s, kept));
     st.fileSession = id;
   } catch (error) {
     fault(st, $, 'warning', 'state-file-failed', 'writeStateFile', error, `god-speed: writing the state file failed: ${message(error)}`);
@@ -256,6 +256,30 @@ async function change<T extends { next: GodSpeed }>(st: State, $: EngineInterfac
       return out;
     }
     if (attempt >= 4) throw new Error('the switch kept changing under five writes in a row');
+  }
+}
+
+/**
+ * Claude Code saves the switch (`lasts: 'transcript'`) only when a turn ends, so a process killed in mid-turn resumes
+ * with the one before; the state file was written at the change. Read at a start (before the file is written) and at a
+ * resume inside the process. Never throws; false when the file holds a change that could not be stored, so it must stay.
+ */
+async function recover(st: State, $: EngineInterface): Promise<boolean> {
+  if (st.options.stateFile === '') return true;
+  let line: StateLine | undefined;
+  try {
+    const path = stateFilePath(st.options.stateFile, await $.session.id(), await $.env.get('HOME'));
+    if (!(await $.fs.exists(path))) return true;
+    const found = stateFileParse(await $.fs.read(path));
+    line = found;
+    const out = await change(st, $, (s) => ({ next: switchRecovered(s, found), before: s }));
+    if (out.next === out.before) return true;
+    const iso = (at: number | null): string | null => (at === null ? null : new Date(at).toISOString());
+    plog(st, $, 'info', 'state-recovered', 'god speed read back from the state file: its change is newer than the restored switch', 'recover', { restored: iso(out.before.since), file: iso(out.next.since), isOn: out.next.isOn });
+    return true;
+  } catch (error) {
+    fault(st, $, 'warning', 'state-file-unread', 'recover', error, `god-speed: reading the state file back failed, the restored switch stands: ${message(error)}`);
+    return line === undefined;
   }
 }
 
@@ -510,12 +534,14 @@ export const register: Register = (on, config) => {
     try {
       await loadOptions(st, $, config);
       await offer(st, $);
+      const isFileFree = await recover(st, $);
       await boardLook(st, $, 'session.start', true);
       const stored = await read($, SWITCH), s = switchRead(stored), unread = needsUnread(stored);
       if (unread > 0) plog(st, $, 'warning', 'needs-unread', `${unread} stored need(s) could not be read and are not shown`, 'session.start', { unread });
       st.isOn = s.isOn;
       if (st.options.statusLine) $.ui.status(statusEntry(s));
-      await writeStateFile(st, $, s);
+      if (isFileFree) await writeStateFile(st, $, s);
+      else st.fileSession = await $.session.id();
       tickerSync(st, $);
       plog(st, $, 'info', 'started', `god-speed ${VERSION} started, god speed ${s.isOn ? 'on' : 'off'}`, 'session.start', { isOn: s.isOn, hasBoard: hasBoard(st), band: st.options.band, isHeld: st.isHeld });
     } catch (error) {
@@ -705,6 +731,7 @@ export const register: Register = (on, config) => {
     // The pane outlasts /clear, whose new session has no board, and a resume inside the process raises no session.start:
     // each main-chat start fits the pane to its own board, and has the file watched.
     if (e.agent_id !== undefined) return next(e);
+    if (e.source === 'resume') await recover(st, $);
     await boardLook(st, $, 'classic.SessionStart', true);
     const result = await next(e);
     return { ...result, watchPaths: [...(result.watchPaths ?? []), await boardPath(st, $)] };
@@ -748,7 +775,13 @@ export const register: Register = (on, config) => {
     st.timer = undefined;
     st.isWorking = false;
     delete st.held;
-    if (st.options.stateFile !== '') await writeStateFile(st, $, { ...OFF, since: await $.clock.now() });
+    if (st.options.stateFile !== '') {
+      // Off for other status lines; the switch as it stood rides along, for a resume of a turn that never ended.
+      let kept: GodSpeed | undefined;
+      try { kept = switchRead(await read($, SWITCH)); }
+      catch (error) { fault(st, $, 'warning', 'state-file-unread', 'session.end', error, `god-speed: reading the switch at the end failed, the state file keeps no change: ${message(error)}`); }
+      await writeStateFile(st, $, { ...OFF, since: await $.clock.now() }, kept);
+    }
     st.fileSession = undefined;
     plog(st, $, 'info', 'ended', 'the session ended', 'session.end', { reason: e.reason, isOn: st.isOn, hasBoard: hasBoard(st) });
     await st.logWork;

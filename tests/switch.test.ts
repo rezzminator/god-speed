@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 const HELD_LINE = "The standalone god-speed skill is installed too: this plugin answers /god-speed in its place and keeps it out of the model's skill list.\nTyped mid-turn, /god-speed waits for the turn to end; the band's lift works at once. Remove that skill's folder to make /god-speed immediate.";
-import { agoText, commandRun, durationText, OFF, statusText, switchAnswered, switchCompacted, switchOff, switchOn, switchPaneClosed, switchRead, toastText, toolLift, type GodSpeed } from '../plugins/god-speed/src/switch';
+import { agoText, commandRun, durationText, OFF, statusText, switchAnswered, switchCompacted, switchOff, switchOn, switchPaneClosed, switchRead, switchRecovered, toastText, toolLift, type GodSpeed } from '../plugins/god-speed/src/switch';
 
 const T = 1_000_000;
 const ON: GodSpeed = { isOn: true, since: T, by: 'prompt', reason: null, status: null, isUnread: false, requests: 2, told: 'on', hasLaw: true, restate: false, board: '/s/board.x.md', paneClosedAt: null, needs: [], needsRestate: false };
@@ -116,5 +116,28 @@ describe('switch', () => {
     expect(toastText(switchOff(ON, 'band', T))).toBe('○ God speed off, lifted by you');
     expect(toastText(switchOff(ON, 'model', T, 'user said stop'))).toBe('○ God speed off, lifted by the model: user said stop');
     expect((['resolved', 'blocked', 'lifted', 'not-an-order'] as const).map((status) => toastText(switchOff(ON, 'model', T, 'why', status)))).toEqual(['○ God speed off, resolved: why', '○ God speed off, blocked: why', '○ God speed off, lifted on your word: why', '○ God speed off, no order given: why']);
+  });
+
+  const lost = { ...ON, isOn: false, since: T, by: 'command', told: 'off', requests: 3 } as const;
+
+  it.each([
+    ['older', lost, T - 1],
+    ['of the same moment', lost, T],
+    ['never changed', lost, null],
+  ] as const)('a state line %s leaves the switch itself', (_name, s, since) => {
+    expect(switchRecovered(s, { isOn: true, since, by: 'prompt', status: null, reason: null })).toBe(s);
+  });
+
+  it('a newer line that names no one leaves the switch itself', () => {
+    expect(switchRecovered(ON, { isOn: false, since: T + 1, by: null, status: null, reason: null })).toBe(ON);
+  });
+
+  it.each([
+    ['on', lost, { isOn: true, since: T + 1, by: 'prompt', status: null, reason: null }, { told: 'on', isUnread: false }],
+    ['on over a switch never changed', OFF, { isOn: true, since: T, by: 'band', status: null, reason: null }, { told: 'on', isUnread: false }],
+    ['off by the user', ON, { isOn: false, since: T + 1, by: 'band', status: null, reason: null }, { told: 'on', isUnread: false }],
+    ['off by the model', ON, { isOn: false, since: T + 1, by: 'model', status: 'blocked', reason: 'no key' }, { told: 'off', isUnread: true }],
+  ] as const)('a newer state line turns it %s, the law to be looked for again', (_name, s, line, rest) => {
+    expect(switchRecovered(s, line)).toEqual({ ...s, ...line, ...rest, hasLaw: null, restate: true });
   });
 });

@@ -2,6 +2,12 @@
 
 Every release of god-speed. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `god-speed--v<version>`, with a GitHub release carrying the section below.
 
+## [Unreleased]
+
+### Fixed
+
+- A chat stopped in the middle of a turn, as by a forced reload or a crash, and then resumed keeps god speed as it last stood. Claude Code saves a plugin's state only when a turn ends, so a switch made in that turn was lost. god speed now takes it from its own state file at the start, where that is newer; with `stateFile` empty the switch is still lost.
+
 ## [2.0.0] — 2026-12-29
 
 ### Added

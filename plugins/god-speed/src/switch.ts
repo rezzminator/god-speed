@@ -4,6 +4,7 @@
 
 import type { GodSpeed, GodSpeedStatus, GodSpeedTold, GodSpeedWho } from '../contract';
 import { needsRead, needsReport } from './needs';
+import type { StateLine } from './state-file';
 import { REASON_MAX, STATUSES, TOOL_TEXT } from './tools';
 
 export { STATUSES };
@@ -68,6 +69,16 @@ export function switchAnswered(s: GodSpeed): GodSpeed {
 /** After a main-chat compaction: whether the law survived the summary is unknown, and what the model knew is restated. */
 export function switchCompacted(s: GodSpeed): GodSpeed {
   return { ...s, hasLaw: null, restate: true, needsRestate: s.needs.length > 0 };
+}
+
+/**
+ * The switch with the state file's change, where that is newer than the restored one (a turn that never ended lost the
+ * save); else `s` itself. A line no one's change wrote (`by` null: never changed, or a session's end) changes nothing. What the model knows of it is as unknown as after a compaction; a lift by the user is told.
+ */
+export function switchRecovered(s: GodSpeed, line: StateLine): GodSpeed {
+  if (line.by === null || line.since === null || (s.since !== null && line.since <= s.since)) return s;
+  const isModelEnd = !line.isOn && line.by === 'model';
+  return { ...s, ...line, isUnread: isModelEnd, told: isModelEnd ? 'off' : 'on', hasLaw: null, restate: true };
 }
 
 /** Where the session's board is, and whether it has something to show. */

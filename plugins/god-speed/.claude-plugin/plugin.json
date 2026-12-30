@@ -54,7 +54,7 @@
     "stateFile": {
       "type": "string",
       "title": "stateFile: the state, for a status line",
-      "description": "One JSON line per session (state, since when, who changed it, the model's reason), rewritten on each change and never read back. The session id is inserted before the extension (state.<session>.json). A leading ~ is your home directory; a relative path is under the session's working directory, so give an absolute one. The board the model writes, board.<session>.md, stands in the same folder. Empty: no state file, the board in the default folder.",
+      "description": "One JSON line per session (state, since when, who changed it, the model's reason), rewritten on each change; read back only when the same session starts or resumes, where its change is newer than the one Claude Code saved. The session id is inserted before the extension (state.<session>.json). A leading ~ is your home directory; a relative path is under the session's working directory, so give an absolute one. The board the model writes, board.<session>.md, stands in the same folder. Empty: no state file, the board in the default folder.",
       "default": "~/.local/state/god-speed/state.json"
     }
   }

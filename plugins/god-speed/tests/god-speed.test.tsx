@@ -555,7 +555,8 @@ describe('god speed', () => {
     await $.tool.call({ tool: 'Agent', prompt: 'god speed', agentId: 'a1' } as never);
     await say($, 'the sub-agent returned: god speed', 'task-notification');
     expect((await command($, 'status')).text).toBe('God speed is off.');
-    // The state file is written, never read back: the plugin's one read is its own law file.
+    // The start reads the state file back, once, and a line it cannot read turns nothing on; `reads` is what no test set: the law.
+    expect(w.readAll.filter((path) => path === STATE_FILE)).toEqual([STATE_FILE]);
     expect(w.reads.map((path) => path.slice(path.lastIndexOf('/law/')))).toEqual(['/law/SKILL.md']);
   });
 
@@ -1081,5 +1082,158 @@ describe('god speed', () => {
     w.verdict.answer = { decision: 'ask' };
     const check = async (agentId?: string) => (await $.tool.check({ tool: 'mcp__god-speed__god_speed_need', input: {}, ...(agentId === undefined ? {} : { agentId }) } as never) as { decision: string }).decision;
     expect([await check(), await check('a1')]).toEqual(['allow', 'ask']);
+  });
+});
+
+// A turn that never ends loses the switch's save, so a resume restores the one before it: the state file kept the change.
+const DAY_AGO = T0 - 86_400_000;
+const LATELY = T0 - 600_000;
+const SAVED = { isOn: false, since: DAY_AGO, by: 'command', reason: null, status: null, isUnread: false, requests: 3, told: 'off', hasLaw: true, restate: false, board: null, paneClosedAt: null, needs: [], needsRestate: false };
+const SAVED_ON = { ...SAVED, isOn: true, by: 'prompt', told: 'on' };
+const stateLine = (state: 'on' | 'off', since: number | null, by: string | null, status: string | null = null, reason: string | null = null): string =>
+  `${JSON.stringify({ version: 1, state, since: since === null ? null : new Date(since).toISOString(), by, status, reason })}\n`;
+
+/**
+ * The switch a resume brings back: what `$.state` reads until the plugin stores one. The returned call resumes again;
+ * `isRefused`: the host takes no switch.
+ */
+function restored(on: On, value: unknown, isRefused = false): () => void {
+  let isStored = false;
+  on('state.get', async (_$, e, next) => {
+    const got = await next(e) as { value: object };
+    return (e.key === 'switch' && !isStored ? { value: { ...got.value, value } } : got) as never;
+  });
+  on('state.set', async (_$, e, next) => {
+    if (e.key === 'switch' && isRefused) return { deny: 'no state' } as never;
+    if (e.key === 'switch') isStored = true;
+    return next(e);
+  });
+  return () => { isStored = false; };
+}
+
+describe('a resume after a turn that never ended', () => {
+  for (const [name, saved] of [['off a day before', SAVED], ['never changed', { ...SAVED, since: null, by: null, told: null, hasLaw: null }]] as const) {
+    test(`turned on in the lost turn, saved ${name}: on again, shown, and the law goes with the next prompt`, { options: { statusLine: true } }, async ($, on) => {
+      const w = world(on);
+      restored(on, saved);
+      await w.put(STATE_FILE, stateLine('on', LATELY, 'prompt'));
+      await start($);
+      expect(w.files.get(STATE_FILE)).toBe(stateLine('on', LATELY, 'prompt'));
+      expect(w.statuses[w.statuses.length - 1]).toBe('⚡ god speed on');
+      expect((await bandNodes($)).map((n) => n.text).join('|')).toContain('GOD SPEED');
+      await say($, 'go on');
+      expect(await lastContext(w)).toEqual([FRAMING('earlier in this chat'), LAW, BOARD_LINE]);
+      expect(w.looks()).toBe(1);
+      await end($);
+      expect(w.rows.filter((r) => r.event === 'state-recovered')).toEqual([{ level: 'info', event: 'state-recovered', detail: { restored: saved.since === null ? null : '2027-01-14T08:00:00.000Z', file: '2027-01-15T07:50:00.000Z', isOn: true } }]);
+    });
+  }
+
+  for (const [by, status, reason, line] of [
+    ['command', null, null, 'God speed is off: the user lifted it with /god-speed off. Ask the user at forks again.'],
+    ['model', 'resolved', 'all done', 'God speed is off. Ask the user at forks.'],
+  ] as const) {
+    test(`turned off by the ${by} in the lost turn: off, and the model is told`, { options: { statusLine: true } }, async ($, on) => {
+      const w = world(on);
+      restored(on, SAVED_ON);
+      await w.put(STATE_FILE, stateLine('off', LATELY, by, status, reason));
+      await start($);
+      expect(w.files.get(STATE_FILE)).toBe(stateLine('off', LATELY, by, status, reason));
+      expect(w.statuses[w.statuses.length - 1]).toBe('○ god speed off');
+      expect((await bandNodes($)).map((n) => n.text).join('|').includes('all done')).toBe(by === 'model');
+      await say($, 'go on');
+      expect(await lastContext(w)).toEqual([line]);
+    });
+  }
+
+  test('resumed inside a running process, which raises no session.start: on again', async ($, on) => {
+    const w = world(on);
+    restored(on, SAVED);
+    await start($);
+    await w.put(STATE_FILE, stateLine('on', LATELY, 'prompt'));
+    await $.classic.SessionStart({ source: 'resume' });
+    await say($, 'go on');
+    expect(await lastContext(w)).toEqual([FRAMING('earlier in this chat'), LAW, BOARD_LINE]);
+  });
+
+  for (const [name, saved] of [['on', SAVED_ON], ['off', SAVED]] as const) {
+    test(`ended with god speed ${name} and resumed: still ${name}, the file reading off in between`, async ($, on) => {
+      const w = world(on);
+      const resume = restored(on, saved);
+      await start($);
+      await end($);
+      expect(JSON.parse(w.files.get(STATE_FILE)!)).toMatchObject({ state: 'off', by: null, kept: { state: name } });
+      resume();
+      await start($);
+      expect(w.files.get(STATE_FILE)).toBe(stateLine(name, DAY_AGO, saved.by));
+      expect((await command($, 'status')).text).toMatch(new RegExp(`^God speed is ${name}`));
+    });
+  }
+
+  test('a switch made in a turn that the end cut short comes back', async ($, on) => {
+    const w = world(on);
+    const resume = restored(on, SAVED);
+    await start($);
+    await command($, 'on');
+    await end($);
+    expect(JSON.parse(w.files.get(STATE_FILE)!).kept.state).toBe('on');
+    resume();
+    await start($);
+    expect((await command($, 'status')).text).toMatch(/^God speed is on/);
+  });
+
+  test('a session end line written without the switch, as by 2.0.0, changes nothing', async ($, on) => {
+    const w = world(on);
+    restored(on, SAVED_ON);
+    await w.put(STATE_FILE, stateLine('off', LATELY, null));
+    await start($);
+    expect(w.files.get(STATE_FILE)).toBe(stateLine('on', DAY_AGO, 'prompt'));
+  });
+
+  test('a change that cannot be stored stays in the file', async ($, on) => {
+    const w = world(on);
+    restored(on, SAVED, true);
+    await w.put(STATE_FILE, stateLine('on', LATELY, 'prompt'));
+    await start($);
+    expect(w.files.get(STATE_FILE)).toBe(stateLine('on', LATELY, 'prompt'));
+    await end($);
+    expect(w.rows.filter((r) => r.level === 'warning').map((r) => r.event)).toContain('state-file-unread');
+  });
+
+  const saved = { ...SAVED, since: LATELY };
+  const kept = stateLine('off', LATELY, 'command');
+  for (const [name, file, deny, warned] of [
+    ['no file', undefined, undefined, []],
+    ['an older file', stateLine('on', LATELY - 1, 'prompt'), undefined, []],
+    ['a file of the same moment', stateLine('on', LATELY, 'prompt'), undefined, []],
+    ['a file never changed', stateLine('off', null, null), undefined, []],
+    ['an empty file', '', undefined, ['state-file-unread']],
+    ['a file that is not JSON', 'on', undefined, ['state-file-unread']],
+    ['another version', stateLine('on', T0, 'prompt').replace('"version":1', '"version":2'), undefined, ['state-file-unread']],
+    ['on by the model', stateLine('on', T0, 'model'), undefined, ['state-file-unread']],
+    ['an unreadable file', stateLine('on', T0, 'prompt'), 'EACCES', ['state-file-unread']],
+  ] as const) {
+    test(`${name} leaves the saved switch as it is`, async ($, on) => {
+      const w = world(on);
+      restored(on, saved);
+      if (file !== undefined) await w.put(STATE_FILE, file);
+      if (deny !== undefined) w.odd.set(STATE_FILE, { deny });
+      await start($);
+      expect(w.files.get(STATE_FILE)).toBe(kept);
+      await end($);
+      expect(w.rows.filter((r) => r.level !== 'info').map((r) => r.event)).toEqual([...warned]);
+      expect(w.rows.filter((r) => r.event === 'started' || r.event === 'state-recovered').map((r) => r.event)).toEqual(['started']);
+    });
+  }
+
+  test('with no state file named, a file at the default path is neither read nor touched', { options: { stateFile: '' } }, async ($, on) => {
+    const w = world(on);
+    restored(on, SAVED);
+    await w.put(STATE_FILE, stateLine('on', LATELY, 'prompt'));
+    await start($);
+    expect(w.readAll.filter((path) => path === STATE_FILE)).toEqual([]);
+    expect(w.files.get(STATE_FILE)).toBe(stateLine('on', LATELY, 'prompt'));
+    await end($);
+    expect(w.rows.filter((r) => r.event === 'started').map((r) => (r.detail as { isOn: boolean }).isOn)).toEqual([false]);
   });
 });
